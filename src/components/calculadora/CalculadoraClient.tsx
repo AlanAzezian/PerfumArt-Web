@@ -1,0 +1,771 @@
+'use client';
+
+import { useMemo, useState } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import {
+  CalendarClock,
+  CheckCircle2,
+  ClipboardCheck,
+  Droplets,
+  Layers,
+  Save,
+} from 'lucide-react';
+import type {
+  Formula,
+  FormulaDetalle,
+  InsumoADescontarPayload,
+  MateriaPrima,
+} from '@/types/database';
+import {
+  CONCENTRACION_PRESETS,
+  DENSIDAD_ALCOHOL,
+  DENSIDAD_ESENCIA,
+  DENSIDAD_SOLVENTE_SIN_ALCOHOL,
+  capitalizarNombre,
+  esSolventeAlcoholico,
+  normalizarTexto,
+  obtenerCategoriaConcentracion,
+} from '@/types/database';
+import { producirLote } from '@/app/(app)/calculadora/actions';
+import {
+  VerificacionStockModal,
+  type ItemVerificacionStock,
+} from './VerificacionStockModal';
+import { ConfirmarLoteModal } from './ConfirmarLoteModal';
+
+export interface FormulaCalculadora extends Formula {
+  detalles: FormulaDetalle[];
+}
+
+interface CalculadoraClientProps {
+  formulas: FormulaCalculadora[];
+  materiasPrimas: MateriaPrima[];
+  idInicial: number | null;
+}
+
+const VOLUMENES_PRESET = [30, 50, 100, 250] as const;
+
+function formatearFechaCorta(date: Date): string {
+  const dd = String(date.getDate()).padStart(2, '0');
+  const mm = String(date.getMonth() + 1).padStart(2, '0');
+  const yy = String(date.getFullYear()).slice(-2);
+  return `${dd}/${mm}/${yy}`;
+}
+
+export function CalculadoraClient({
+  formulas,
+  materiasPrimas,
+  idInicial,
+}: CalculadoraClientProps) {
+  const router = useRouter();
+
+  const mapaMP = useMemo(() => {
+    const map = new Map<number, MateriaPrima>();
+    for (const mp of materiasPrimas) map.set(mp.id, mp);
+    return map;
+  }, [materiasPrimas]);
+
+  // Solo materias primas tipo Solvente del inventario (sin agua desmineralizada)
+  const solventes = useMemo(() => {
+    return materiasPrimas.filter((mp) => {
+      const t = normalizarTexto(mp.tipo_materia_prima);
+      return t.includes('solvente') || t.includes('alcohol');
+    });
+  }, [materiasPrimas]);
+
+  const formulaInicial = useMemo(() => {
+    if (idInicial === null) return null;
+    return formulas.find((f) => f.id === idInicial) ?? null;
+  }, [formulas, idInicial]);
+
+  const [idFormulaSel, setIdFormulaSel] = useState<string>(
+    formulaInicial ? String(formulaInicial.id) : ''
+  );
+  const [pctEsencia, setPctEsencia] = useState<number>(() => {
+    if (formulaInicial && formulaInicial.tipo === 'PERFUME') {
+      const c = Math.round(Number(formulaInicial.concentracion_final) || 20);
+      return Math.min(40, Math.max(1, c));
+    }
+    return 20;
+  });
+  const [volumenUnidad, setVolumenUnidad] = useState<number>(100);
+  const [unidadesStr, setUnidadesStr] = useState<string>('1');
+  const [idSolventeSel, setIdSolventeSel] = useState<string>(
+    solventes[0] ? String(solventes[0].id) : ''
+  );
+
+  // Modales y estado de guardado
+  const [modalStockAbierto, setModalStockAbierto] = useState(false);
+  const [modalConfirmarAbierto, setModalConfirmarAbierto] = useState(false);
+  const [codigoLoteActual, setCodigoLoteActual] = useState('');
+  const [guardandoLote, setGuardandoLote] = useState(false);
+  const [errorProduccion, setErrorProduccion] = useState<string | null>(null);
+
+  const formulaActiva = useMemo(() => {
+    if (!idFormulaSel) return null;
+    const idNum = Number(idFormulaSel);
+    return formulas.find((f) => f.id === idNum) ?? null;
+  }, [formulas, idFormulaSel]);
+
+  const solventeActivo = useMemo(() => {
+    if (solventes.length === 0) return null;
+    if (idSolventeSel) {
+      const found = solventes.find((s) => String(s.id) === idSolventeSel);
+      if (found) return found;
+    }
+    return solventes[0];
+  }, [solventes, idSolventeSel]);
+
+  const handleSeleccionarFormula = (valor: string) => {
+    setIdFormulaSel(valor);
+    setErrorProduccion(null);
+    if (!valor) return;
+    const found = formulas.find((f) => String(f.id) === valor);
+    if (found && found.tipo === 'PERFUME') {
+      const c = Math.round(Number(found.concentracion_final) || 20);
+      setPctEsencia(Math.min(40, Math.max(1, c)));
+    }
+  };
+
+  const esAcorde = formulaActiva?.tipo === 'ACORDE';
+  const unidadesParsed = Number.parseInt(unidadesStr, 10);
+  const unidades = Number.isFinite(unidadesParsed) && unidadesParsed > 0 ? unidadesParsed : 1;
+
+  // Cálculos físicos exactos
+  const volumenTotalLote = volumenUnidad * unidades;
+  const mlEsencia = esAcorde ? 0 : volumenTotalLote * (pctEsencia / 100);
+  const mlSolvente = esAcorde ? 0 : volumenTotalLote * ((100 - pctEsencia) / 100);
+  const conAlcohol = esSolventeAlcoholico(solventeActivo?.nombre);
+  const densidadSolvente = conAlcohol ? DENSIDAD_ALCOHOL : DENSIDAD_SOLVENTE_SIN_ALCOHOL;
+
+  const gramosEsencia = esAcorde ? volumenTotalLote : mlEsencia * DENSIDAD_ESENCIA;
+  const gramosSolvente = esAcorde ? 0 : mlSolvente * densidadSolvente;
+  const graduacionFinal = conAlcohol ? ((100 - pctEsencia) / 100) * 96 : 0;
+  const catConcentracion = obtenerCategoriaConcentracion(pctEsencia);
+
+  // Fecha sugerida de embotellado / disponibilidad
+  const fechaEstimada = useMemo(() => {
+    const d = new Date();
+    d.setDate(d.getDate() + (esAcorde ? 14 : 35));
+    return formatearFechaCorta(d);
+  }, [esAcorde]);
+
+  // Desglose por estrato
+  const desgloseEstratos = useMemo(() => {
+    if (!formulaActiva) return { salida: [], corazon: [], fondo: [] };
+    const mapItem = (d: FormulaDetalle) => {
+      const mp = mapaMP.get(d.id_materia_prima);
+      const gramosReq = (Number(d.porcentaje_total) / 100) * gramosEsencia;
+      return {
+        id: d.id,
+        id_materia_prima: d.id_materia_prima,
+        nombre: mp?.nombre ?? `Insumo #${d.id_materia_prima}`,
+        pureza: mp && Number(mp.pureza_concentracion) > 0 ? Number(mp.pureza_concentracion) : 100,
+        porcentaje_total: Number(d.porcentaje_total),
+        gramos: gramosReq,
+      };
+    };
+
+    return {
+      salida: formulaActiva.detalles.filter((d) => d.estrato === 'SALIDA').map(mapItem),
+      corazon: formulaActiva.detalles.filter((d) => d.estrato === 'CORAZON').map(mapItem),
+      fondo: formulaActiva.detalles.filter((d) => d.estrato === 'FONDO').map(mapItem),
+    };
+  }, [formulaActiva, mapaMP, gramosEsencia]);
+
+  // Agrupación deduplicada de insumos para verificación de stock y descuento RPC
+  const { itemsVerificacion, insumosADescontar } = useMemo(() => {
+    const mapaReq = new Map<number, number>();
+    if (formulaActiva) {
+      for (const d of formulaActiva.detalles) {
+        const req = (Number(d.porcentaje_total) / 100) * gramosEsencia;
+        mapaReq.set(d.id_materia_prima, (mapaReq.get(d.id_materia_prima) ?? 0) + req);
+      }
+    }
+
+    const items: ItemVerificacionStock[] = [];
+    const descuento: InsumoADescontarPayload[] = [];
+
+    for (const [idMp, req] of mapaReq.entries()) {
+      const mp = mapaMP.get(idMp);
+      items.push({
+        key: `mp-${idMp}`,
+        nombre: mp?.nombre ?? `Insumo #${idMp}`,
+        requerido: req,
+        disponible: mp ? Number(mp.stock_actual) : 0,
+      });
+      descuento.push({
+        id_materia_prima: idMp,
+        cantidad_requerida: req,
+        unidad_medida: 'g',
+      });
+    }
+
+    if (formulaActiva && !esAcorde) {
+      if (solventeActivo) {
+        items.push({
+          key: `solv-${solventeActivo.id}`,
+          nombre: `${solventeActivo.nombre} (Solvente)`,
+          requerido: gramosSolvente,
+          disponible: Number(solventeActivo.stock_actual),
+        });
+        descuento.push({
+          id_materia_prima: solventeActivo.id,
+          cantidad_requerida: gramosSolvente,
+          unidad_medida: 'g',
+        });
+      } else {
+        items.push({
+          key: 'sin-solvente',
+          nombre: 'Sin solvente cargado en inventario',
+          requerido: gramosSolvente,
+          disponible: 0,
+        });
+      }
+    }
+
+    return { itemsVerificacion: items, insumosADescontar: descuento };
+  }, [formulaActiva, esAcorde, gramosEsencia, gramosSolvente, mapaMP, solventeActivo]);
+
+  const abrirModalConfirmacion = () => {
+    if (!formulaActiva) return;
+    if (!esAcorde && !solventeActivo) {
+      setErrorProduccion(
+        'Debés cargar al menos un solvente en Inventario antes de producir un lote de perfume.'
+      );
+      return;
+    }
+    const sufijo = String(Date.now()).slice(-6);
+    setCodigoLoteActual(`${esAcorde ? 'ACORDE-' : 'LOTE-'}${sufijo}`);
+    setErrorProduccion(null);
+    setModalStockAbierto(false);
+    setModalConfirmarAbierto(true);
+  };
+
+  const handleConfirmarProduccion = async () => {
+    if (!formulaActiva) return;
+    setGuardandoLote(true);
+    setErrorProduccion(null);
+
+    const res = await producirLote({
+      id_formula: formulaActiva.id,
+      codigo_lote: codigoLoteActual,
+      unidades,
+      volumen_total: volumenTotalLote,
+      concentracion_pct: esAcorde ? 100 : pctEsencia,
+      id_solvente: esAcorde ? null : (solventeActivo?.id ?? null),
+      es_acorde: esAcorde,
+      insumos: insumosADescontar,
+    });
+
+    setGuardandoLote(false);
+
+    if (!res.ok) {
+      setErrorProduccion(res.error ?? 'Error al registrar el lote de producción.');
+      return;
+    }
+
+    setModalConfirmarAbierto(false);
+    if (res.idLote) {
+      router.push(`/lotes/${res.idLote}`);
+    } else {
+      router.push('/lotes');
+    }
+    router.refresh();
+  };
+
+  const renderBloqueEstrato = (
+    titulo: string,
+    pctTeorico: number,
+    items: typeof desgloseEstratos.salida,
+    dotColor: string
+  ) => {
+    if (items.length === 0) return null;
+    const totalGramos = items.reduce((s, it) => s + it.gramos, 0);
+    return (
+      <div className="rounded-2xl border border-pa-border bg-pa-surface-2 p-4">
+        <div className="mb-2.5 flex items-center justify-between gap-2">
+          <span className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-pa-text">
+            <span className={`h-2 w-2 rounded-full ${dotColor}`} />
+            {titulo}
+          </span>
+          <span className="text-xs font-bold text-pa-gold-light">
+            {pctTeorico.toFixed(0)}% · {totalGramos.toFixed(2)} g
+          </span>
+        </div>
+        <ul className="divide-y divide-pa-border/60">
+          {items.map((it) => (
+            <li
+              key={it.id}
+              className="flex items-center justify-between gap-2 py-2 first:pt-0 last:pb-0"
+            >
+              <div className="min-w-0">
+                <p className="truncate text-sm font-semibold text-pa-text">
+                  {capitalizarNombre(it.nombre)}
+                </p>
+                <p className="text-[11px] text-pa-hint">
+                  Pureza {it.pureza.toFixed(0)}% · Insumo botánico
+                </p>
+              </div>
+              <div className="shrink-0 text-right">
+                <p className="text-sm font-bold text-pa-gold-light">
+                  {it.gramos.toFixed(2)} g
+                </p>
+                <p className="text-[11px] text-pa-hint">{it.porcentaje_total.toFixed(1)}%</p>
+              </div>
+            </li>
+          ))}
+        </ul>
+      </div>
+    );
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Cabecera */}
+      <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <p className="pa-overline">
+            {!formulaActiva
+              ? 'SELECCIÓN REQUERIDA'
+              : esAcorde
+                ? 'ACORDE CONCENTRADO (SIN ALCOHOL)'
+                : 'FÓRMULA BASE ACTIVA'}
+          </p>
+          <h1 className="mt-1 font-serif text-3xl font-bold text-pa-text">
+            {!formulaActiva
+              ? 'Calculadora de Laboratorio'
+              : esAcorde
+                ? 'Preparación de Acorde'
+                : 'Calculadora de Dilución'}
+          </h1>
+        </div>
+
+        <Link
+          href="/lotes"
+          className="pa-btn-outline inline-flex items-center justify-center gap-2 self-start px-4 py-2.5 text-xs font-bold sm:self-auto"
+        >
+          <Layers className="h-4 w-4 text-pa-gold" />
+          Ver Lotes
+        </Link>
+      </header>
+
+      {/* Selector de fórmula o acorde */}
+      <section className="pa-card p-5">
+        <label
+          htmlFor="selector-formula-calc"
+          className="mb-2 block text-xs font-semibold uppercase tracking-wider text-pa-gold-muted"
+        >
+          Fórmula o Acorde a preparar
+        </label>
+        <select
+          id="selector-formula-calc"
+          value={idFormulaSel}
+          onChange={(e) => handleSeleccionarFormula(e.target.value)}
+          className="pa-input w-full px-4 py-3.5 text-base font-bold"
+        >
+          <option value="">Seleccionar fórmula o acorde...</option>
+          {formulas.map((f) => {
+            const tag = f.tipo === 'ACORDE' ? 'AC' : 'PF';
+            const info =
+              f.tipo === 'ACORDE'
+                ? 'Acorde puro (100%)'
+                : `${(Number(f.concentracion_final) || 20).toFixed(0)}% conc.`;
+            return (
+              <option key={f.id} value={f.id}>
+                [{tag}] {f.nombre} · {info}
+              </option>
+            );
+          })}
+        </select>
+
+        {!formulaActiva && (
+          <p className="mt-3 text-xs text-pa-text-2">
+            {formulas.length === 0
+              ? 'Aún no tenés fórmulas creadas. Creá una en Formulación para calcular sus cantidades.'
+              : 'Seleccioná una fórmula o acorde arriba para calcular sus cantidades exactas en balanza.'}
+          </p>
+        )}
+      </section>
+
+      {/* Bloques de cálculo (ocultos hasta elegir fórmula) */}
+      {formulaActiva && (
+        <div className="space-y-6">
+          {/* Concentración + Solvente (solo en Modo Perfume) */}
+          {!esAcorde && (
+            <section className="pa-card space-y-5 p-5 sm:p-6">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="pa-overline">1. CONCENTRACIÓN Y VEHÍCULO</p>
+                <span className="rounded-full border border-pa-gold-muted bg-pa-gold-container px-3 py-1 text-xs font-bold text-pa-gold-light">
+                  {catConcentracion.codigo} · {pctEsencia.toFixed(1)}%
+                </span>
+              </div>
+
+              {/* Presets EdC / EdT / EdP / Extrait */}
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                {CONCENTRACION_PRESETS.map((preset) => {
+                  const activo = catConcentracion.codigo === preset.codigo;
+                  return (
+                    <button
+                      key={preset.codigo}
+                      type="button"
+                      onClick={() => setPctEsencia(preset.pct)}
+                      className={`rounded-2xl border p-3 text-left transition ${
+                        activo
+                          ? 'border-pa-gold bg-pa-gold-container text-pa-gold-light'
+                          : 'border-pa-border bg-pa-surface-2 text-pa-text-2 hover:border-pa-outline'
+                      }`}
+                    >
+                      <p className="text-sm font-bold">{preset.codigo}</p>
+                      <p className="mt-0.5 text-[11px] opacity-85">{preset.rango}</p>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Slider sincronizado */}
+              <div>
+                <div className="mb-1.5 flex items-center justify-between text-xs">
+                  <span className="font-semibold text-pa-text-2">
+                    Ajuste fino de esencia
+                  </span>
+                  <span className="font-bold text-pa-gold-light">{pctEsencia}%</span>
+                </div>
+                <input
+                  type="range"
+                  min={1}
+                  max={40}
+                  step={1}
+                  value={pctEsencia}
+                  onChange={(e) => setPctEsencia(Number(e.target.value))}
+                  className="h-2 w-full cursor-pointer accent-pa-gold"
+                  aria-label="Porcentaje de concentración de esencia"
+                />
+              </div>
+
+              {/* Selector de solvente (solo tipo Solvente del inventario) */}
+              <div>
+                <label
+                  htmlFor="selector-solvente-calc"
+                  className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-pa-text-2"
+                >
+                  Solvente / Vehículo del inventario
+                </label>
+                {solventes.length === 0 ? (
+                  <p className="rounded-xl border border-pa-danger-stroke bg-pa-danger-bg px-3.5 py-2.5 text-xs text-pa-danger-text">
+                    No tenés solventes cargados en tu inventario. Agregá Alcohol de Cereal 96°
+                    o DPG en el Boticario.
+                  </p>
+                ) : (
+                  <select
+                    id="selector-solvente-calc"
+                    value={solventeActivo?.id ?? ''}
+                    onChange={(e) => setIdSolventeSel(e.target.value)}
+                    className="pa-input w-full px-4 py-3 text-sm font-semibold"
+                  >
+                    {solventes.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.nombre} · {Number(s.stock_actual).toFixed(1)} g disponibles
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+            </section>
+          )}
+
+          {/* Volumen / Masa y Unidades */}
+          <section className="pa-card space-y-4 p-5 sm:p-6">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="pa-overline">
+                {esAcorde ? '1. MASA Y UNIDADES DEL ACORDE' : '2. VOLUMEN Y UNIDADES DEL LOTE'}
+              </p>
+              <span className="rounded-full bg-pa-gold-container px-3 py-1 text-xs font-bold text-pa-gold-light">
+                {esAcorde
+                  ? `${volumenTotalLote.toFixed(0)} g · 100% Puro`
+                  : `${volumenTotalLote.toFixed(0)} ml (${unidades} u.)`}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-12">
+              <div className="sm:col-span-7">
+                <span className="mb-2 block text-xs font-semibold uppercase tracking-wider text-pa-text-2">
+                  {esAcorde ? 'Masa por frasco (gramos)' : 'Capacidad por frasco (ml)'}
+                </span>
+                <div className="grid grid-cols-4 gap-2">
+                  {VOLUMENES_PRESET.map((vol) => {
+                    const activo = volumenUnidad === vol;
+                    return (
+                      <button
+                        key={vol}
+                        type="button"
+                        onClick={() => setVolumenUnidad(vol)}
+                        className={`rounded-xl border py-2.5 text-xs font-bold transition ${
+                          activo
+                            ? 'border-pa-gold bg-pa-gold-container text-pa-gold-light'
+                            : 'border-pa-border bg-pa-surface-2 text-pa-text-2 hover:text-pa-text'
+                        }`}
+                      >
+                        {vol} {esAcorde ? 'g' : 'ml'}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="sm:col-span-5">
+                <label
+                  htmlFor="unidades-lote"
+                  className="mb-2 block text-xs font-semibold uppercase tracking-wider text-pa-text-2"
+                >
+                  {esAcorde ? 'Frascos ámbar / Unidades' : 'Frascos / Unidades a elaborar'}
+                </label>
+                <input
+                  id="unidades-lote"
+                  type="number"
+                  min={1}
+                  max={999}
+                  value={unidadesStr}
+                  onChange={(e) => setUnidadesStr(e.target.value)}
+                  className="pa-input w-full px-4 py-2.5 text-center text-base font-bold"
+                />
+              </div>
+            </div>
+          </section>
+
+          {/* Tarjeta de Dilución Exacta (solo Perfumes) */}
+          {!esAcorde && (
+            <section className="pa-card space-y-4 p-5 sm:p-6">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Droplets className="h-4 w-4 text-pa-gold" />
+                  <p className="pa-overline">FÓRMULA DE DILUCIÓN EXACTA</p>
+                </div>
+                <span className="rounded-full border border-pa-border bg-pa-surface-2 px-3 py-1 text-xs font-bold text-pa-gold-light">
+                  {conAlcohol
+                    ? `${graduacionFinal.toFixed(1)}° Vol.`
+                    : '0° Vol. (Sin alcohol)'}
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                {/* Esencia */}
+                <div className="rounded-2xl border border-pa-border bg-pa-surface-2 p-4">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold uppercase tracking-wider text-pa-text-2">
+                      Concentrado / Esencia
+                    </span>
+                    <span className="text-sm font-bold text-pa-gold-light">
+                      {mlEsencia.toFixed(1)} ml
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs text-pa-text-2">
+                    Peso en balanza:{' '}
+                    <strong className="text-pa-text">{gramosEsencia.toFixed(1)} g</strong>
+                  </p>
+                  <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-pa-surface">
+                    <div
+                      className="h-full rounded-full bg-pa-gold"
+                      style={{ width: `${pctEsencia}%` }}
+                    />
+                  </div>
+                </div>
+
+                {/* Solvente */}
+                <div className="rounded-2xl border border-pa-border bg-pa-surface-2 p-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate text-xs font-bold uppercase tracking-wider text-pa-text-2">
+                      {solventeActivo?.nombre ?? 'Solvente'}
+                    </span>
+                    <span className="shrink-0 text-sm font-bold text-pa-text">
+                      {mlSolvente.toFixed(1)} ml
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs text-pa-text-2">
+                    Peso en balanza:{' '}
+                    <strong className="text-pa-text">{gramosSolvente.toFixed(1)} g</strong>
+                  </p>
+                  <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-pa-surface">
+                    <div
+                      className="h-full rounded-full bg-pa-outline"
+                      style={{ width: `${100 - pctEsencia}%` }}
+                    />
+                  </div>
+                </div>
+              </div>
+            </section>
+          )}
+
+          {/* Desglose exacto de ingredientes en balanza */}
+          <section className="pa-card space-y-4 p-5 sm:p-6">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="pa-overline">PESAJE POR ESTRATO</p>
+                <h2 className="mt-0.5 font-serif text-xl font-bold text-pa-text">
+                  {esAcorde ? 'Composición del Acorde' : 'Ingredientes de la Fórmula'}
+                </h2>
+              </div>
+              <span className="rounded-full bg-pa-gold-container px-3 py-1 text-xs font-bold text-pa-gold-light">
+                {gramosEsencia.toFixed(2)} g {esAcorde ? 'totales' : 'concentrado'}
+              </span>
+            </div>
+
+            {formulaActiva.detalles.length === 0 ? (
+              <p className="text-xs text-pa-hint">
+                Esta fórmula aún no posee ingredientes cargados.
+              </p>
+            ) : (
+              <div className="space-y-3">
+                {renderBloqueEstrato(
+                  'Notas de Salida',
+                  Number(formulaActiva.pct_notas_salida),
+                  desgloseEstratos.salida,
+                  'bg-[#EAB308]'
+                )}
+                {renderBloqueEstrato(
+                  'Notas de Corazón',
+                  Number(formulaActiva.pct_notas_corazon),
+                  desgloseEstratos.corazon,
+                  'bg-[#F59E0B]'
+                )}
+                {renderBloqueEstrato(
+                  'Notas de Fondo',
+                  Number(formulaActiva.pct_notas_fondo),
+                  desgloseEstratos.fondo,
+                  'bg-pa-gold'
+                )}
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setModalStockAbierto(true)}
+              className="pa-btn-outline flex w-full items-center justify-center gap-2 py-3 text-xs font-bold"
+            >
+              <ClipboardCheck className="h-4 w-4 text-pa-gold" />
+              Verificar Stock en Inventario
+            </button>
+          </section>
+
+          {/* Calendario de Maceración */}
+          <section className="pa-card space-y-4 p-5 sm:p-6">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <CalendarClock className="h-5 w-5 text-pa-gold" />
+                <div>
+                  <h2 className="font-serif text-xl font-bold text-pa-text">
+                    {esAcorde ? 'Maduración del Concentrado' : 'Calendario de Maceración'}
+                  </h2>
+                  <p className="text-xs text-pa-text-2">
+                    {esAcorde
+                      ? 'Guía de reposo para maduración de Acorde aromático'
+                      : 'Guía de reposo para maduración aromática'}
+                  </p>
+                </div>
+              </div>
+              <span className="rounded-full border border-pa-gold-muted bg-pa-gold-container px-3 py-1 text-xs font-bold text-pa-gold-light">
+                {esAcorde ? '14 Días Totales' : '35 Días Totales'}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="rounded-2xl border border-pa-border bg-pa-surface-2 p-4">
+                <div className="flex items-center justify-between text-xs font-bold">
+                  <span className="text-pa-gold-light">
+                    {esAcorde
+                      ? '● Maduración en Concentrado Puro'
+                      : '● Fase 1: Maceración en Frío'}
+                  </span>
+                  <span className="text-pa-text">{esAcorde ? '7 – 14 Días' : '14 Días'}</span>
+                </div>
+                <p className="mt-1.5 text-xs leading-relaxed text-pa-text-2">
+                  {esAcorde
+                    ? 'Reposo de 7 a 14 días en frasco ámbar fresco para integrar los aromas.'
+                    : 'Reposo absoluto en vidrio ámbar a 12°C–15°C para enlace de ésteres.'}
+                </p>
+              </div>
+
+              {!esAcorde && (
+                <div className="rounded-2xl border border-pa-border bg-pa-surface-2 p-4">
+                  <div className="flex items-center justify-between text-xs font-bold">
+                    <span className="text-pa-gold-light">
+                      ● Fase 2: Filtrado y Maduración
+                    </span>
+                    <span className="text-pa-text">21 Días</span>
+                  </div>
+                  <p className="mt-1.5 text-xs leading-relaxed text-pa-text-2">
+                    Filtrado en frío y estabilización final antes del envasado definitivo.
+                  </p>
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center justify-between rounded-2xl border border-pa-gold-muted/40 bg-pa-gold-container/40 px-4 py-3">
+              <span className="text-xs font-bold uppercase tracking-wider text-pa-text-2">
+                {esAcorde
+                  ? 'Disponible para usar en fórmulas'
+                  : 'Fecha sugerida de embotellado'}
+              </span>
+              <span className="inline-flex items-center gap-1.5 text-sm font-bold text-pa-gold-light">
+                <CheckCircle2 className="h-4 w-4 text-pa-gold" />
+                {fechaEstimada}
+              </span>
+            </div>
+          </section>
+
+          {errorProduccion && !modalConfirmarAbierto && (
+            <div className="rounded-2xl border border-pa-danger-stroke bg-pa-danger-bg px-4 py-3 text-xs font-medium text-pa-danger-text">
+              {errorProduccion}
+            </div>
+          )}
+
+          {/* CTA Principal (sin botón de Imprimir Ficha) */}
+          <div className="pt-1">
+            <button
+              type="button"
+              onClick={abrirModalConfirmacion}
+              className="pa-btn-primary flex w-full items-center justify-center gap-2 py-4 text-sm sm:mx-auto sm:max-w-md"
+            >
+              <Save className="h-5 w-5" />
+              {esAcorde ? 'Guardar Lote de Acorde' : 'Guardar Lote de Dilución'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Modales */}
+      <VerificacionStockModal
+        abierto={modalStockAbierto}
+        esAcorde={esAcorde}
+        volumenTotal={volumenTotalLote}
+        items={itemsVerificacion}
+        onClose={() => setModalStockAbierto(false)}
+        onProcederMezcla={abrirModalConfirmacion}
+      />
+
+      <ConfirmarLoteModal
+        abierto={modalConfirmarAbierto}
+        codigoLote={codigoLoteActual}
+        nombreFormula={formulaActiva?.nombre ?? ''}
+        esAcorde={esAcorde}
+        unidades={unidades}
+        volumenUnidad={volumenUnidad}
+        categoriaCodigo={catConcentracion.codigo}
+        gramosEsencia={gramosEsencia}
+        nombreSolvente={
+          esAcorde
+            ? 'Sin dilución alcohólica (Concentrado 100%)'
+            : `Solvente (${solventeActivo?.nombre ?? 'Sin asignar'})`
+        }
+        gramosSolvente={gramosSolvente}
+        mlSolvente={mlSolvente}
+        volumenTotal={volumenTotalLote}
+        guardando={guardandoLote}
+        error={errorProduccion}
+        onClose={() => setModalConfirmarAbierto(false)}
+        onConfirm={handleConfirmarProduccion}
+      />
+    </div>
+  );
+}
