@@ -4,12 +4,15 @@ import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
+  Anchor,
   CalendarClock,
   CheckCircle2,
   ClipboardCheck,
   Droplets,
+  Heart,
   Layers,
   Save,
+  Sun,
 } from 'lucide-react';
 import type {
   Formula,
@@ -280,45 +283,87 @@ export function CalculadoraClient({
     void refreshData();
   };
 
-  const renderBloqueEstrato = (
-    titulo: string,
-    pctTeorico: number,
-    items: typeof desgloseEstratos.salida,
-    dotColor: string
-  ) => {
+  const renderBloqueEstrato = ({
+    id,
+    titulo,
+    subtitulo,
+    pctTeorico,
+    items,
+    icon: Icon,
+    accentBg,
+    accentText,
+    barColor,
+    dotColor,
+  }: {
+    id: string;
+    titulo: string;
+    subtitulo: string;
+    pctTeorico: number;
+    items: typeof desgloseEstratos.salida;
+    icon: typeof Sun;
+    accentBg: string;
+    accentText: string;
+    barColor: string;
+    dotColor: string;
+  }) => {
     if (items.length === 0) return null;
     const totalGramos = items.reduce((s, it) => s + it.gramos, 0);
     return (
-      <div className="rounded-2xl border border-pa-border bg-pa-surface-2 p-4">
-        <div className="mb-2.5 flex items-center justify-between gap-2">
-          <span className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-pa-text">
-            <span className={`h-2 w-2 rounded-full ${dotColor}`} />
-            {titulo}
-          </span>
-          <span className="text-xs font-bold text-pa-gold-light">
+      <div
+        key={id}
+        className="rounded-2xl border border-pa-border bg-pa-surface-2/60 p-4 sm:p-5"
+      >
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex min-w-0 items-center gap-3">
+            <div
+              className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${accentBg} ${accentText}`}
+            >
+              <Icon className="h-5 w-5" />
+            </div>
+            <div className="min-w-0">
+              <h3 className="text-sm font-bold text-pa-text">{titulo}</h3>
+              <p className="truncate text-xs text-pa-text-2">{subtitulo}</p>
+            </div>
+          </div>
+          <span className="shrink-0 rounded-full bg-pa-gold-container px-3 py-1 text-xs font-bold tabular-nums text-pa-gold-light">
             {pctTeorico.toFixed(0)}% · {totalGramos.toFixed(2)} g
           </span>
         </div>
-        <ul className="divide-y divide-pa-border/60">
+
+        {/* Barra de progreso horizontal del estrato */}
+        <div className="mt-3 h-2 w-full overflow-hidden rounded-full bg-pa-surface">
+          <div
+            className={`h-full rounded-full transition-all duration-300 ${barColor}`}
+            style={{ width: `${Math.min(100, Math.max(0, pctTeorico))}%` }}
+          />
+        </div>
+
+        {/* Lista de ingredientes del estrato */}
+        <ul className="mt-3.5 divide-y divide-pa-border/60">
           {items.map((it) => (
             <li
               key={it.id}
-              className="flex items-center justify-between gap-2 py-2 first:pt-0 last:pb-0"
+              className="flex items-center justify-between gap-3 py-2.5 text-xs first:pt-0 last:pb-0"
             >
-              <div className="min-w-0">
-                <p className="truncate text-sm font-semibold text-pa-text">
-                  {capitalizarNombre(it.nombre)}
-                </p>
-                <p className="text-[11px] text-pa-hint">
-                  Pureza {it.pureza.toFixed(0)}% · Insumo botánico
-                </p>
+              <div className="flex min-w-0 items-center gap-2.5">
+                <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotColor}`} />
+                <div className="min-w-0">
+                  <p className="truncate font-medium text-pa-text">
+                    {capitalizarNombre(it.nombre)}
+                  </p>
+                  <p className="text-[11px] text-pa-hint">
+                    Pureza {it.pureza.toFixed(0)}%
+                  </p>
+                </div>
               </div>
-              <div className="shrink-0 text-right">
-                <p className="text-sm font-bold text-pa-gold-light">
+              <span className="flex shrink-0 items-center gap-3 tabular-nums">
+                <strong className="text-sm font-bold text-pa-gold-light">
                   {it.gramos.toFixed(2)} g
-                </p>
-                <p className="text-[11px] text-pa-hint">{it.porcentaje_total.toFixed(1)}%</p>
-              </div>
+                </strong>
+                <span className="w-11 text-right text-pa-hint">
+                  {it.porcentaje_total.toFixed(1)}%
+                </span>
+              </span>
             </li>
           ))}
         </ul>
@@ -611,8 +656,8 @@ export function CalculadoraClient({
                   {esAcorde ? 'Composición del Acorde' : 'Ingredientes de la Fórmula'}
                 </h2>
               </div>
-              <span className="rounded-full bg-pa-gold-container px-3 py-1 text-xs font-bold text-pa-gold-light">
-                {gramosEsencia.toFixed(2)} g {esAcorde ? 'totales' : 'concentrado'}
+              <span className="rounded-full bg-pa-gold-container px-3 py-1 text-xs font-bold tabular-nums text-pa-gold-light">
+                {gramosEsencia.toFixed(2)} g {esAcorde ? 'puros' : 'concentrado'}
               </span>
             </div>
 
@@ -621,25 +666,43 @@ export function CalculadoraClient({
                 Esta fórmula aún no posee ingredientes cargados.
               </p>
             ) : (
-              <div className="space-y-3">
-                {renderBloqueEstrato(
-                  'Notas de Salida',
-                  Number(formulaActiva.pct_notas_salida),
-                  desgloseEstratos.salida,
-                  'bg-[#EAB308]'
-                )}
-                {renderBloqueEstrato(
-                  'Notas de Corazón',
-                  Number(formulaActiva.pct_notas_corazon),
-                  desgloseEstratos.corazon,
-                  'bg-[#F59E0B]'
-                )}
-                {renderBloqueEstrato(
-                  'Notas de Fondo',
-                  Number(formulaActiva.pct_notas_fondo),
-                  desgloseEstratos.fondo,
-                  'bg-pa-gold'
-                )}
+              <div className="space-y-3.5">
+                {renderBloqueEstrato({
+                  id: 'SALIDA',
+                  titulo: 'Notas de Salida',
+                  subtitulo: 'Impresión inicial · Alta volatilidad',
+                  pctTeorico: Number(formulaActiva.pct_notas_salida),
+                  items: desgloseEstratos.salida,
+                  icon: Sun,
+                  accentText: 'text-[#FACC15]',
+                  accentBg: 'bg-[#3A2F14]',
+                  barColor: 'bg-[#EAB308]',
+                  dotColor: 'bg-[#EAB308]',
+                })}
+                {renderBloqueEstrato({
+                  id: 'CORAZON',
+                  titulo: 'Notas de Corazón',
+                  subtitulo: 'Cuerpo y carácter central',
+                  pctTeorico: Number(formulaActiva.pct_notas_corazon),
+                  items: desgloseEstratos.corazon,
+                  icon: Heart,
+                  accentText: 'text-[#F59E0B]',
+                  accentBg: 'bg-[#3D2418]',
+                  barColor: 'bg-[#F59E0B]',
+                  dotColor: 'bg-[#F59E0B]',
+                })}
+                {renderBloqueEstrato({
+                  id: 'FONDO',
+                  titulo: 'Notas de Fondo',
+                  subtitulo: 'Estela, fijación y persistencia',
+                  pctTeorico: Number(formulaActiva.pct_notas_fondo),
+                  items: desgloseEstratos.fondo,
+                  icon: Anchor,
+                  accentText: 'text-[#D99B66]',
+                  accentBg: 'bg-[#33221C]',
+                  barColor: 'bg-pa-gold',
+                  dotColor: 'bg-pa-gold',
+                })}
               </div>
             )}
 
