@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
-import { AlertTriangle, Check, CheckCircle2, X } from 'lucide-react';
+import { AlertTriangle, Check, X } from 'lucide-react';
 
 export interface ItemVerificacionStock {
   key: string;
@@ -21,8 +21,6 @@ interface VerificacionStockModalProps {
 
 export function VerificacionStockModal({
   abierto,
-  esAcorde,
-  volumenTotal,
   items,
   onClose,
   onProcederMezcla,
@@ -44,7 +42,6 @@ export function VerificacionStockModal({
   const itemsCubiertos = items.filter((it) => it.disponible >= it.requerido).length;
   const todoDisponible = totalItems > 0 && itemsCubiertos === totalItems;
   const masaTotalRequerida = items.reduce((sum, it) => sum + it.requerido, 0);
-  const unidadTexto = esAcorde ? 'g de acorde' : 'ml';
 
   return (
     <div
@@ -55,29 +52,28 @@ export function VerificacionStockModal({
       onClick={onClose}
     >
       <div
-        className="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-3xl border border-pa-gold-muted/70 bg-pa-dialog shadow-2xl"
+        className="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-[#3A2D54] bg-[#1B1429] shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Cabecera limpia */}
+        {/* Cabecera */}
         <div className="px-5 pt-5 pb-4 sm:px-6 sm:pt-6">
           <div className="flex items-start justify-between gap-4">
             <div className="min-w-0">
-              <p className="pa-overline">CONTROL DE PRODUCCIÓN · VERIFICACIÓN</p>
+              <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#D4AF37]">
+                CONTROL DE PRODUCCIÓN · VERIFICACIÓN
+              </p>
               <h2
                 id="titulo-modal-verificacion-stock"
-                className="mt-1 font-serif text-2xl font-bold tracking-tight text-pa-text sm:text-[26px]"
+                className="mt-1 font-serif text-2xl font-bold tracking-tight text-[#F5F0FA] sm:text-[28px]"
               >
                 {todoDisponible ? 'Inventario Suficiente' : 'Stock Insuficiente'}
               </h2>
-              <p className="mt-1 text-xs text-pa-text-2">
-                Lote de {volumenTotal.toFixed(1)} {unidadTexto}
-              </p>
             </div>
 
             <button
               type="button"
               onClick={onClose}
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-pa-border bg-pa-surface-2/80 text-pa-text-2 transition hover:border-pa-gold-muted hover:text-pa-text"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#2B2140] text-[#A99EB8] transition hover:bg-[#362A4F] hover:text-white"
               aria-label="Cerrar verificación de stock"
             >
               <X className="h-4 w-4" />
@@ -86,29 +82,31 @@ export function VerificacionStockModal({
 
           {/* Píldora de estado global */}
           <div
-            className={`mt-4 flex items-center justify-between gap-2 rounded-2xl border px-4 py-2.5 ${
+            className={`mt-4 flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 ${
               todoDisponible
-                ? 'border-[#34D399]/40 bg-[#133D29]'
-                : 'border-pa-danger-stroke bg-pa-danger-bg'
+                ? 'border-[#6B5A2E] bg-[#352C1B]/90'
+                : 'border-[#7F2D3A] bg-[#3F1D24]'
             }`}
           >
             <span
-              className={`inline-flex items-center gap-2 text-xs font-bold ${
-                todoDisponible ? 'text-[#34D399]' : 'text-pa-danger-text'
+              className={`inline-flex items-center gap-2.5 text-xs font-semibold ${
+                todoDisponible ? 'text-[#E5C158]' : 'text-[#F87171]'
               }`}
             >
               {todoDisponible ? (
-                <CheckCircle2 className="h-4 w-4 shrink-0" />
+                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[#E5C158] text-[#1B1429]">
+                  <Check className="h-3.5 w-3.5 stroke-[3]" />
+                </span>
               ) : (
-                <AlertTriangle className="h-4 w-4 shrink-0" />
+                <AlertTriangle className="h-4 w-4 shrink-0 text-[#F87171]" />
               )}
               {todoDisponible ? 'Stock 100% Cubierto' : 'Faltante en Boticario'}
             </span>
             <span
-              className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-bold tabular-nums ${
+              className={`shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold tabular-nums ${
                 todoDisponible
-                  ? 'bg-black/25 text-[#34D399]'
-                  : 'bg-black/25 text-pa-danger-text'
+                  ? 'border-[#453663] bg-[#2A213D] text-[#C4B8D9]'
+                  : 'border-[#7F2D3A] bg-[#2D1419] text-[#F87171]'
               }`}
             >
               {itemsCubiertos} de {totalItems} Insumos
@@ -116,9 +114,9 @@ export function VerificacionStockModal({
           </div>
         </div>
 
-        {/* Lista de insumos escaneable */}
-        <div className="flex-1 overflow-y-auto px-5 pb-4 sm:px-6">
-          <div className="divide-y divide-pa-border/70 rounded-2xl border border-pa-border bg-pa-surface">
+        {/* Lista de insumos de borde a borde */}
+        <div className="pa-scrollbar flex-1 overflow-y-auto border-y border-[#2E2344]">
+          <div className="divide-y divide-[#2A203E]">
             {items.map((item) => {
               const cubre = item.disponible >= item.requerido;
               const pctUso =
@@ -128,24 +126,24 @@ export function VerificacionStockModal({
               const resta = item.disponible - item.requerido;
 
               return (
-                <div key={item.key} className="px-4 py-3.5">
+                <div key={item.key} className="px-5 py-3.5 sm:px-6">
                   {/* Fila superior */}
                   <div className="flex items-center justify-between gap-3">
                     <div className="flex min-w-0 items-center gap-2.5">
                       <span
-                        className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full ${
+                        className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-full ${
                           cubre
-                            ? 'bg-[#133D29] text-[#34D399]'
-                            : 'bg-pa-danger-bg text-pa-danger-text'
+                            ? 'bg-[#E5C158] text-[#1B1429]'
+                            : 'bg-[#F87171] text-[#1B1429]'
                         }`}
                       >
                         {cubre ? (
-                          <Check className="h-3.5 w-3.5 stroke-[2.5]" />
+                          <Check className="h-3 w-3 stroke-[3]" />
                         ) : (
-                          <AlertTriangle className="h-3.5 w-3.5" />
+                          <AlertTriangle className="h-3 w-3 stroke-[2.5]" />
                         )}
                       </span>
-                      <p className="truncate text-sm font-semibold text-pa-text">
+                      <p className="truncate text-sm font-semibold text-white">
                         {item.nombre}
                       </p>
                     </div>
@@ -153,22 +151,22 @@ export function VerificacionStockModal({
                     <p className="shrink-0 text-right text-xs tabular-nums">
                       <span
                         className={`text-sm font-bold ${
-                          cubre ? 'text-[#E5C158]' : 'text-pa-danger-text'
+                          cubre ? 'text-[#E5C158]' : 'text-[#F87171]'
                         }`}
                       >
                         {item.requerido.toFixed(2)} g
                       </span>{' '}
-                      <span className="text-pa-text-2/80">
+                      <span className="text-[#8E82A3]">
                         / {item.disponible.toFixed(1)} g
                       </span>
                     </p>
                   </div>
 
-                  {/* Micro-barra de progreso fina (4px) */}
-                  <div className="mt-2.5 h-1 w-full overflow-hidden rounded-full bg-[#32264A]">
+                  {/* Micro-barra de progreso */}
+                  <div className="mt-2.5 h-1.5 w-full overflow-hidden rounded-full bg-[#2E2344]">
                     <div
                       className={`h-full rounded-full transition-all ${
-                        cubre ? 'bg-[#D4AF37]' : 'bg-pa-danger-stroke'
+                        cubre ? 'bg-[#D4AF37]' : 'bg-[#F87171]'
                       }`}
                       style={{ width: `${Math.max(2, Math.round(pctUso))}%` }}
                     />
@@ -176,13 +174,15 @@ export function VerificacionStockModal({
 
                   {/* Fila inferior */}
                   <div className="mt-2 flex items-center justify-between text-xs tabular-nums">
-                    <span className="text-pa-text-2">
+                    <span className="text-[#8E82A3]">
                       {cubre ? `Uso: ${pctUso.toFixed(1)}% del stock` : 'Stock insuficiente'}
                     </span>
                     <span
-                      className={`font-semibold ${
-                        cubre ? 'text-pa-text-2' : 'text-pa-danger-text'
-                      }`}
+                      className={
+                        cubre
+                          ? 'font-medium text-[#8E82A3]'
+                          : 'font-semibold text-[#F87171]'
+                      }
                     >
                       {cubre
                         ? `Resta: ${resta.toFixed(2)} g`
@@ -196,12 +196,10 @@ export function VerificacionStockModal({
         </div>
 
         {/* Pie del modal */}
-        <div className="space-y-3.5 border-t border-pa-border bg-pa-surface/50 px-5 py-4 sm:px-6 sm:py-5">
-          <div className="flex items-center justify-between rounded-xl border border-pa-border bg-pa-surface px-4 py-2.5">
-            <span className="text-xs font-semibold uppercase tracking-wider text-pa-text-2">
-              Masa total a descontar
-            </span>
-            <span className="text-base font-bold tabular-nums text-[#E5C158]">
+        <div className="space-y-3.5 px-5 py-4 sm:px-6 sm:py-5">
+          <div className="flex items-center justify-between rounded-xl border border-[#362850] bg-[#221933] px-4 py-3">
+            <span className="text-sm text-[#A99EB8]">Masa total a descontar</span>
+            <span className="text-2xl font-bold tabular-nums text-[#E5C158]">
               {masaTotalRequerida.toFixed(2)} g
             </span>
           </div>
@@ -210,7 +208,7 @@ export function VerificacionStockModal({
             type="button"
             disabled={!todoDisponible}
             onClick={onProcederMezcla}
-            className="flex h-[52px] w-full items-center justify-center rounded-2xl bg-[#D4AF37] px-5 text-sm font-bold text-[#140E1F] shadow-lg transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-45"
+            className="flex h-[52px] w-full items-center justify-center rounded-xl bg-[#D4AF37] px-5 text-sm font-bold text-[#120C1C] shadow-lg transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-45"
           >
             Proceder a Mezcla y Descontar
           </button>
