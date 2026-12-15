@@ -270,11 +270,7 @@ export function CalculadoraClient({
 
     setModalConfirmarAbierto(false);
     await refreshData();
-    if (res.idLote) {
-      router.push(`/lotes/${res.idLote}`);
-    } else {
-      router.push('/lotes');
-    }
+    router.push(`/lotes?creado=${encodeURIComponent(codigoLoteActual)}`);
   };
 
   const renderBloqueEstrato = (
