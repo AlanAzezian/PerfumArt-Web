@@ -3,19 +3,46 @@
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { createClient } from '@/lib/supabase/server';
+import { sanitizarErrorSupabase } from '@/lib/supabase/errors';
 import { capitalizarNombre } from '@/types/database';
+
+const positiveIdSchema = z.coerce.number().int().positive('Identificador inválido.');
 
 const materiaPrimaSchema = z.object({
   nombre: z.string().trim().min(1, 'Ingresá el nombre oficial del insumo').max(120),
   id_tipo: z.coerce.number().int().positive(),
-  tipo_materia_prima: z.string().trim().min(1),
-  pureza_concentracion: z.coerce.number().gt(0, 'La pureza debe ser mayor a 0%').max(100, 'La pureza no puede superar 100%'),
-  stock_actual: z.coerce.number().min(0, 'El stock no puede ser negativo'),
-  stock_minimo: z.coerce.number().min(0, 'El stock mínimo no puede ser negativo'),
+  tipo_materia_prima: z.string().trim().min(1).max(80),
+  pureza_concentracion: z.coerce
+    .number()
+    .finite()
+    .gt(0, 'La pureza debe ser mayor a 0%')
+    .max(100, 'La pureza no puede superar 100%'),
+  stock_actual: z.coerce
+    .number()
+    .finite()
+    .min(0, 'El stock no puede ser negativo')
+    .max(10_000_000, 'El stock supera el límite permitido'),
+  stock_minimo: z.coerce
+    .number()
+    .finite()
+    .min(0, 'El stock mínimo no puede ser negativo')
+    .max(10_000_000, 'El stock mínimo supera el límite permitido'),
   numero_lote_proveedor: z.string().trim().max(60).optional().default('LOTE-BOTICARIO'),
   familia_olfativa: z.string().trim().max(80).optional().default(''),
   estrato_piramide: z.enum(['', 'SALIDA', 'CORAZON', 'FONDO']).optional().default(''),
 });
+
+const umbralSchema = z.coerce
+  .number()
+  .finite()
+  .min(0, 'El umbral mínimo no puede ser negativo.')
+  .max(10_000_000, 'El umbral mínimo supera el límite permitido.');
+
+const reposicionSchema = z.coerce
+  .number()
+  .finite()
+  .gt(0, 'La cantidad a reponer debe ser mayor a 0 g.')
+  .max(1_000_000, 'La cantidad a reponer no puede superar 1.000.000 g.');
 
 export type MateriaPrimaInput = z.input<typeof materiaPrimaSchema>;
 
@@ -25,7 +52,9 @@ export interface ActionResult<T = undefined> {
   data?: T;
 }
 
-export async function crearMateriaPrima(input: MateriaPrimaInput): Promise<ActionResult<{ id: number }>> {
+export async function crearMateriaPrima(
+  input: MateriaPrimaInput
+): Promise<ActionResult<{ id: number }>> {
   const parsed = materiaPrimaSchema.safeParse(input);
   if (!parsed.success) {
     return { ok: false, error: parsed.error.issues[0]?.message ?? 'Datos inválidos' };
@@ -57,11 +86,13 @@ export async function crearMateriaPrima(input: MateriaPrimaInput): Promise<Actio
     .select('id')
     .single();
 
-  if (error) {
-    if (error.code === '23505') {
-      return { ok: false, error: `Ya existe una materia prima llamada "${nombreCapitalizado}" en tu boticario.` };
-    }
-    return { ok: false, error: `Error al guardar: ${error.message}` };
+  if (error || !data) {
+    return {
+      ok: false,
+      error: sanitizarErrorSupabase(error, 'No se pudo guardar la materia prima.', {
+        unique: `Ya existe una materia prima llamada "${nombreCapitalizado}" en tu boticario.`,
+      }),
+    };
   }
 
   revalidatePath('/inventario');
@@ -72,6 +103,11 @@ export async function actualizarMateriaPrima(
   id: number,
   input: MateriaPrimaInput
 ): Promise<ActionResult> {
+  const idParsed = positiveIdSchema.safeParse(id);
+  if (!idParsed.success) {
+    return { ok: false, error: 'Identificador de materia prima inválido.' };
+  }
+
   const parsed = materiaPrimaSchema.safeParse(input);
   if (!parsed.success) {
     return { ok: false, error: parsed.error.issues[0]?.message ?? 'Datos inválidos' };
@@ -85,7 +121,7 @@ export async function actualizarMateriaPrima(
 
   const nombreCapitalizado = capitalizarNombre(parsed.data.nombre);
 
-  const { error } = await supabase
+  const { data: updated, error } = await supabase
     .from('materias_primas')
     .update({
       nombre: nombreCapitalizado,
@@ -98,18 +134,26 @@ export async function actualizarMateriaPrima(
       familia_olfativa: parsed.data.familia_olfativa,
       estrato_piramide: parsed.data.estrato_piramide,
     })
-    .eq('id', id)
-    .eq('user_id', user.id);
+    .eq('id', idParsed.data)
+    .eq('user_id', user.id)
+    .select('id')
+    .maybeSingle();
 
   if (error) {
-    if (error.code === '23505') {
-      return { ok: false, error: `Ya existe otra materia prima llamada "${nombreCapitalizado}".` };
-    }
-    return { ok: false, error: `Error al actualizar: ${error.message}` };
+    return {
+      ok: false,
+      error: sanitizarErrorSupabase(error, 'No se pudo actualizar la materia prima.', {
+        unique: `Ya existe otra materia prima llamada "${nombreCapitalizado}".`,
+      }),
+    };
+  }
+
+  if (!updated) {
+    return { ok: false, error: 'Materia prima no encontrada.' };
   }
 
   revalidatePath('/inventario');
-  revalidatePath(`/inventario/${id}/editar`);
+  revalidatePath(`/inventario/${idParsed.data}/editar`);
   return { ok: true };
 }
 
@@ -117,24 +161,42 @@ export async function actualizarUmbralStock(
   id: number,
   nuevoUmbral: number
 ): Promise<ActionResult> {
-  if (!Number.isFinite(nuevoUmbral) || nuevoUmbral < 0) {
-    return { ok: false, error: 'El umbral mínimo no puede ser negativo.' };
+  const idParsed = positiveIdSchema.safeParse(id);
+  if (!idParsed.success) {
+    return { ok: false, error: 'Identificador de materia prima inválido.' };
+  }
+
+  const umbralParsed = umbralSchema.safeParse(nuevoUmbral);
+  if (!umbralParsed.success) {
+    return {
+      ok: false,
+      error: umbralParsed.error.issues[0]?.message ?? 'El umbral mínimo no es válido.',
+    };
   }
 
   const supabase = await createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
-  if (!user) return { ok: false, error: 'Sesión expirada.' };
+  if (!user) return { ok: false, error: 'Sesión expirada. Volvé a iniciar sesión.' };
 
-  const { error } = await supabase
+  const { data: updated, error } = await supabase
     .from('materias_primas')
-    .update({ stock_minimo: nuevoUmbral })
-    .eq('id', id)
-    .eq('user_id', user.id);
+    .update({ stock_minimo: umbralParsed.data })
+    .eq('id', idParsed.data)
+    .eq('user_id', user.id)
+    .select('id')
+    .maybeSingle();
 
   if (error) {
-    return { ok: false, error: `Error al actualizar umbral: ${error.message}` };
+    return {
+      ok: false,
+      error: sanitizarErrorSupabase(error, 'No se pudo actualizar el umbral mínimo.'),
+    };
+  }
+
+  if (!updated) {
+    return { ok: false, error: 'Materia prima no encontrada.' };
   }
 
   revalidatePath('/inventario');
@@ -145,18 +207,35 @@ export async function reponerStock(
   id: number,
   cantidadASumar: number
 ): Promise<ActionResult<{ nuevoStock: number }>> {
-  if (!Number.isFinite(cantidadASumar) || cantidadASumar <= 0) {
-    return { ok: false, error: 'La cantidad a reponer debe ser mayor a 0 g.' };
+  const idParsed = positiveIdSchema.safeParse(id);
+  if (!idParsed.success) {
+    return { ok: false, error: 'Identificador de materia prima inválido.' };
+  }
+
+  const cantParsed = reposicionSchema.safeParse(cantidadASumar);
+  if (!cantParsed.success) {
+    return {
+      ok: false,
+      error: cantParsed.error.issues[0]?.message ?? 'La cantidad a reponer no es válida.',
+    };
   }
 
   const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return { ok: false, error: 'Sesión expirada. Volvé a iniciar sesión.' };
+
   const { data, error } = await supabase.rpc('reponer_stock_materia_prima', {
-    p_id_materia_prima: id,
-    p_cantidad: cantidadASumar,
+    p_id_materia_prima: idParsed.data,
+    p_cantidad: Number(cantParsed.data.toFixed(3)),
   });
 
   if (error) {
-    return { ok: false, error: error.message };
+    return {
+      ok: false,
+      error: sanitizarErrorSupabase(error, 'No se pudo reponer el stock del insumo.'),
+    };
   }
 
   revalidatePath('/inventario');
@@ -164,17 +243,22 @@ export async function reponerStock(
 }
 
 export async function eliminarMateriaPrima(id: number): Promise<ActionResult> {
+  const idParsed = positiveIdSchema.safeParse(id);
+  if (!idParsed.success) {
+    return { ok: false, error: 'Identificador de materia prima inválido.' };
+  }
+
   const supabase = await createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
-  if (!user) return { ok: false, error: 'Sesión expirada.' };
+  if (!user) return { ok: false, error: 'Sesión expirada. Volvé a iniciar sesión.' };
 
-  // Verificación explícita de uso en fórmulas (igual que OpenHelper.estaEnUsoEnFormulas)
+  // Verificación explícita de uso en fórmulas
   const { count } = await supabase
     .from('formula_detalle')
     .select('*', { count: 'exact', head: true })
-    .eq('id_materia_prima', id);
+    .eq('id_materia_prima', idParsed.data);
 
   if ((count ?? 0) > 0) {
     return {
@@ -186,17 +270,17 @@ export async function eliminarMateriaPrima(id: number): Promise<ActionResult> {
   const { error } = await supabase
     .from('materias_primas')
     .delete()
-    .eq('id', id)
+    .eq('id', idParsed.data)
     .eq('user_id', user.id);
 
   if (error) {
-    if (error.code === '23503') {
-      return {
-        ok: false,
-        error: 'No se puede retirar: este insumo está referenciado en fórmulas o lotes registrados.',
-      };
-    }
-    return { ok: false, error: `Error al retirar del boticario: ${error.message}` };
+    return {
+      ok: false,
+      error: sanitizarErrorSupabase(error, 'No se pudo retirar el insumo del boticario.', {
+        foreignKey:
+          'No se puede retirar: este insumo está referenciado en fórmulas o lotes registrados.',
+      }),
+    };
   }
 
   revalidatePath('/inventario');

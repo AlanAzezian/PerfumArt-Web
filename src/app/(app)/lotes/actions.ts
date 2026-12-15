@@ -1,8 +1,15 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { z } from 'zod';
 import { createClient } from '@/lib/supabase/server';
+import { sanitizarErrorSupabase } from '@/lib/supabase/errors';
 import type { EstadoLote } from '@/types/database';
+
+const avanzarLoteSchema = z.object({
+  idLote: z.coerce.number().int().positive('Identificador de lote inválido.'),
+  nuevoEstado: z.enum(['MADURADO', 'EMBOTELLADO']),
+});
 
 export interface AvanzarEstadoResult {
   ok: boolean;
@@ -15,15 +22,32 @@ export async function certificarAvanceLote(
   idLote: number,
   nuevoEstado: EstadoLote
 ): Promise<AvanzarEstadoResult> {
+  const parsedInput = avanzarLoteSchema.safeParse({ idLote, nuevoEstado });
+  if (!parsedInput.success) {
+    return {
+      ok: false,
+      error: parsedInput.error.issues[0]?.message ?? 'Solicitud de avance de lote inválida.',
+    };
+  }
+
   const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) {
+    return { ok: false, error: 'Sesión expirada. Volvé a iniciar sesión.' };
+  }
 
   const { data, error } = await supabase.rpc('avanzar_estado_lote', {
-    p_id_lote: idLote,
-    p_nuevo_estado: nuevoEstado,
+    p_id_lote: parsedInput.data.idLote,
+    p_nuevo_estado: parsedInput.data.nuevoEstado,
   });
 
   if (error) {
-    return { ok: false, error: error.message };
+    return {
+      ok: false,
+      error: sanitizarErrorSupabase(error, 'No se pudo actualizar el estado del lote.'),
+    };
   }
 
   const parsed = data as {
@@ -33,13 +57,13 @@ export async function certificarAvanceLote(
   } | null;
 
   revalidatePath('/lotes');
-  revalidatePath(`/lotes/${idLote}`);
+  revalidatePath(`/lotes/${parsedInput.data.idLote}`);
   revalidatePath('/inventario');
   revalidatePath('/formulacion');
 
   return {
     ok: true,
-    estado: parsed?.estado ?? nuevoEstado,
+    estado: parsed?.estado ?? parsedInput.data.nuevoEstado,
     acordeIncorporado: Boolean(parsed?.acorde_incorporado),
   };
 }

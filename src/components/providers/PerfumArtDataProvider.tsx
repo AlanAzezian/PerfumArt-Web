@@ -30,33 +30,82 @@ export interface PerfumArtInitialData {
   lotes: LoteProduccion[];
 }
 
+const EMPTY_DATA: PerfumArtInitialData = {
+  tiposMateriaPrima: [],
+  familiasOlfativas: [],
+  materiasPrimas: [],
+  formulas: [],
+  lotes: [],
+};
+
 interface PerfumArtDataContextValue extends PerfumArtInitialData {
   isRefreshing: boolean;
   refreshData: () => Promise<void>;
+  clearData: () => void;
 }
 
 const PerfumArtDataContext = createContext<PerfumArtDataContextValue | null>(null);
 
 export function PerfumArtDataProvider({
+  userId,
   initialData,
   children,
 }: {
+  userId: string;
   initialData: PerfumArtInitialData;
   children: React.ReactNode;
 }) {
   const [data, setData] = useState<PerfumArtInitialData>(initialData);
+  const [prevInitialData, setPrevInitialData] = useState<PerfumArtInitialData>(initialData);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const inflightRef = useRef<Promise<void> | null>(null);
+  const activeUserIdRef = useRef<string | null>(userId);
 
-  // Sincronizar si el layout vuelve a entregar datos frescos desde el servidor
-  useEffect(() => {
+  // Sincronizar si el layout entrega un nuevo objeto initialData (patrón oficial sin effect)
+  if (initialData !== prevInitialData) {
+    setPrevInitialData(initialData);
     setData(initialData);
-  }, [initialData]);
+  }
+
+  const clearData = useCallback(() => {
+    activeUserIdRef.current = null;
+    inflightRef.current = null;
+    setIsRefreshing(false);
+    setData(EMPTY_DATA);
+  }, []);
+
+  useEffect(() => {
+    activeUserIdRef.current = userId;
+  }, [userId]);
+
+  // Limpiar memoria automáticamente si la sesión se cierra o cambia de cuenta
+  useEffect(() => {
+    const supabase = createClient();
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'SIGNED_OUT' || !session?.user) {
+        clearData();
+        return;
+      }
+
+      if (activeUserIdRef.current && session.user.id !== activeUserIdRef.current) {
+        clearData();
+      }
+    });
+
+    return () => {
+      subscription.unsubscribe();
+    };
+  }, [clearData]);
 
   const refreshData = useCallback(async () => {
+    if (!activeUserIdRef.current) return;
     if (inflightRef.current) {
       return inflightRef.current;
     }
+
+    const requestUserId = activeUserIdRef.current;
 
     const promise = (async () => {
       setIsRefreshing(true);
@@ -110,6 +159,11 @@ export function PerfumArtDataProvider({
             .order('id', { ascending: false }),
         ]);
 
+        // Descartar respuesta si el usuario cerró sesión o cambió de cuenta durante el fetch
+        if (activeUserIdRef.current !== requestUserId) {
+          return;
+        }
+
         const formulasCompletas = agruparFormulasConDetalles(
           (formulas ?? []) as Formula[],
           (detalles ?? []) as FormulaDetalle[]
@@ -140,6 +194,7 @@ export function PerfumArtDataProvider({
         ...data,
         isRefreshing,
         refreshData,
+        clearData,
       }}
     >
       {children}

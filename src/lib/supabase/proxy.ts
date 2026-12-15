@@ -8,17 +8,23 @@ export async function updateSession(request: NextRequest) {
     request,
   });
 
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-
-  if (!supabaseUrl || !supabaseAnonKey) {
-    return supabaseResponse;
-  }
-
   const pathname = request.nextUrl.pathname;
   const isPublicPath = PUBLIC_PATHS.some(
     (p) => pathname === p || pathname.startsWith(`${p}/`)
   );
+
+  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+
+  // Fail-closed: si faltan credenciales de Supabase, no permitir acceso a rutas privadas
+  if (!supabaseUrl || !supabaseAnonKey) {
+    if (!isPublicPath) {
+      return new NextResponse('Servicio de autenticación no configurado.', {
+        status: 503,
+      });
+    }
+    return supabaseResponse;
+  }
 
   // Evitar llamadas de red innecesarias si no hay cookies de sesión de Supabase
   const hasAuthCookie = request.cookies
@@ -36,7 +42,8 @@ export async function updateSession(request: NextRequest) {
   }
 
   // En navegaciones internas RSC o prefetches con cookie activa, evitar un viaje extra
-  // a Supabase Auth en cada cambio de pestaña (las Server Actions y RLS siguen validando JWT)
+  // de red en cada cambio de pestaña. Ninguna página hija dentro de (app) devuelve datos
+  // privados desde el servidor; layout.tsx, todas las Server Actions y RLS validan getUser()/JWT.
   const isRscOrPrefetch =
     request.headers.get('rsc') === '1' ||
     request.headers.get('next-router-prefetch') === '1' ||
@@ -65,22 +72,23 @@ export async function updateSession(request: NextRequest) {
     },
   });
 
-  let user = null;
+  // Verificación criptográfica local rápida (getClaims) con refresco automático si expiró
+  let isAuthenticated = false;
   try {
-    const { data } = await supabase.auth.getUser();
-    user = data.user;
+    const { data, error } = await supabase.auth.getClaims();
+    isAuthenticated = !error && Boolean(data?.claims?.sub);
   } catch {
-    user = null;
+    isAuthenticated = false;
   }
 
-  if (!user && !isPublicPath) {
+  if (!isAuthenticated && !isPublicPath) {
     const loginUrl = request.nextUrl.clone();
     loginUrl.pathname = '/login';
     loginUrl.searchParams.set('next', pathname);
     return NextResponse.redirect(loginUrl);
   }
 
-  if (user && pathname === '/login') {
+  if (isAuthenticated && pathname === '/login') {
     const appUrl = request.nextUrl.clone();
     appUrl.pathname = '/inventario';
     appUrl.search = '';

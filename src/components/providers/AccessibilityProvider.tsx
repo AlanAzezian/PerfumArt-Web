@@ -11,6 +11,7 @@ interface AccessibilityContextValue {
   setModoClaro: (activo: boolean) => void;
   setAltoContraste: (activo: boolean) => void;
   setEscalaTipografica: (escala: EscalaTipografica) => void;
+  resetSessionPreferences: () => void;
   modalAbierto: boolean;
   abrirModalAccesibilidad: () => void;
   cerrarModalAccesibilidad: () => void;
@@ -26,6 +27,12 @@ interface StoredPrefs {
   escalaTipografica: EscalaTipografica;
 }
 
+const DEFAULT_PREFS: StoredPrefs = {
+  modoClaro: false,
+  altoContraste: false,
+  escalaTipografica: 1,
+};
+
 function applyDomAttributes(prefs: StoredPrefs) {
   if (typeof document === 'undefined') return;
   const html = document.documentElement;
@@ -40,9 +47,60 @@ export function AccessibilityProvider({ children }: { children: React.ReactNode 
   const [escalaTipografica, setEscalaState] = useState<EscalaTipografica>(1);
   const [modalAbierto, setModalAbierto] = useState(false);
 
-  // Hydrate from localStorage first, then sync with Supabase profile if logged in
+  const aplicarPrefs = useCallback((next: StoredPrefs, saveToStorage = true) => {
+    setModoClaroState(next.modoClaro);
+    setAltoContrasteState(next.altoContraste);
+    setEscalaState(next.escalaTipografica);
+    applyDomAttributes(next);
+    if (saveToStorage) {
+      try {
+        window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // Ignore storage errors
+      }
+    }
+  }, []);
+
+  const resetSessionPreferences = useCallback(() => {
+    try {
+      window.localStorage.removeItem(STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+    aplicarPrefs(DEFAULT_PREFS, false);
+  }, [aplicarPrefs]);
+
+  const syncFromCloud = useCallback(
+    async (userId: string, isCancelled?: () => boolean) => {
+      try {
+        const supabase = createClient();
+        const { data } = await supabase
+          .from('perfiles_usuario')
+          .select('modo_claro, alto_contraste, escala_tipografica')
+          .eq('id', userId)
+          .maybeSingle();
+
+        if (data && !isCancelled?.()) {
+          const escNum = Number(data.escala_tipografica);
+          const escala: EscalaTipografica =
+            escNum === 1.15 ? 1.15 : escNum === 1.3 ? 1.3 : 1;
+          aplicarPrefs({
+            modoClaro: Boolean(data.modo_claro),
+            altoContraste: Boolean(data.alto_contraste),
+            escalaTipografica: escala,
+          });
+        }
+      } catch {
+        // Ignore if table not yet created or offline
+      }
+    },
+    [aplicarPrefs]
+  );
+
+  // Hydrate from localStorage first, then sync with Supabase profile and listen to auth changes
   useEffect(() => {
     let cancelled = false;
+    const supabase = createClient();
 
     const hydrateAndSync = async () => {
       await Promise.resolve();
@@ -52,62 +110,51 @@ export function AccessibilityProvider({ children }: { children: React.ReactNode 
         const raw = window.localStorage.getItem(STORAGE_KEY);
         if (raw) {
           const parsed = JSON.parse(raw) as Partial<StoredPrefs>;
-          const next: StoredPrefs = {
-            modoClaro: Boolean(parsed.modoClaro),
-            altoContraste: Boolean(parsed.altoContraste),
-            escalaTipografica:
-              parsed.escalaTipografica === 1.15 || parsed.escalaTipografica === 1.3
-                ? parsed.escalaTipografica
-                : 1,
-          };
-          setModoClaroState(next.modoClaro);
-          setAltoContrasteState(next.altoContraste);
-          setEscalaState(next.escalaTipografica);
-          applyDomAttributes(next);
+          aplicarPrefs(
+            {
+              modoClaro: Boolean(parsed.modoClaro),
+              altoContraste: Boolean(parsed.altoContraste),
+              escalaTipografica:
+                parsed.escalaTipografica === 1.15 || parsed.escalaTipografica === 1.3
+                  ? parsed.escalaTipografica
+                  : 1,
+            },
+            false
+          );
         }
       } catch {
         // Ignore storage errors
       }
 
       try {
-        const supabase = createClient();
         const {
           data: { user },
         } = await supabase.auth.getUser();
         if (!user || cancelled) return;
-
-        const { data } = await supabase
-          .from('perfiles_usuario')
-          .select('modo_claro, alto_contraste, escala_tipografica')
-          .eq('id', user.id)
-          .maybeSingle();
-
-        if (data && !cancelled) {
-          const escNum = Number(data.escala_tipografica);
-          const escala: EscalaTipografica =
-            escNum === 1.15 ? 1.15 : escNum === 1.3 ? 1.3 : 1;
-          const next: StoredPrefs = {
-            modoClaro: Boolean(data.modo_claro),
-            altoContraste: Boolean(data.alto_contraste),
-            escalaTipografica: escala,
-          };
-          setModoClaroState(next.modoClaro);
-          setAltoContrasteState(next.altoContraste);
-          setEscalaState(next.escalaTipografica);
-          applyDomAttributes(next);
-          window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-        }
+        await syncFromCloud(user.id, () => cancelled);
       } catch {
-        // Ignore if table not yet created
+        // Ignore auth lookup errors
       }
     };
 
     hydrateAndSync();
 
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      if (cancelled) return;
+      if (event === 'SIGNED_OUT') {
+        resetSessionPreferences();
+      } else if (event === 'SIGNED_IN' && session?.user) {
+        void syncFromCloud(session.user.id, () => cancelled);
+      }
+    });
+
     return () => {
       cancelled = true;
+      subscription.unsubscribe();
     };
-  }, []);
+  }, [aplicarPrefs, resetSessionPreferences, syncFromCloud]);
 
   const persistPrefs = useCallback((next: StoredPrefs) => {
     applyDomAttributes(next);
@@ -173,6 +220,7 @@ export function AccessibilityProvider({ children }: { children: React.ReactNode 
         setModoClaro,
         setAltoContraste,
         setEscalaTipografica,
+        resetSessionPreferences,
         modalAbierto,
         abrirModalAccesibilidad: () => setModalAbierto(true),
         cerrarModalAccesibilidad: () => setModalAbierto(false),

@@ -3,23 +3,33 @@
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { createClient } from '@/lib/supabase/server';
+import { sanitizarErrorSupabase } from '@/lib/supabase/errors';
 import { capitalizarNombre } from '@/types/database';
+
+const positiveIdSchema = z.coerce.number().int().positive('Identificador de fórmula inválido.');
 
 const ingredienteSchema = z.object({
   id_materia_prima: z.coerce.number().int().positive(),
   estrato: z.enum(['SALIDA', 'CORAZON', 'FONDO']),
-  gramos: z.coerce.number().gt(0, 'Los gramos deben ser mayores a 0'),
+  gramos: z.coerce
+    .number()
+    .finite()
+    .gt(0, 'Los gramos deben ser mayores a 0')
+    .max(1_000_000, 'La cantidad de gramos supera el límite permitido'),
 });
 
 const formulaSchema = z.object({
   nombre: z.string().trim().min(1, 'Ingresá el nombre de la formulación').max(120),
   tipo: z.enum(['PERFUME', 'ACORDE']),
   id_familia: z.coerce.number().int().positive('Seleccioná una familia olfativa'),
-  pct_notas_salida: z.coerce.number().min(0).max(100),
-  pct_notas_corazon: z.coerce.number().min(0).max(100),
-  pct_notas_fondo: z.coerce.number().min(0).max(100),
-  concentracion_final: z.coerce.number().gt(0).max(100),
-  ingredientes: z.array(ingredienteSchema).min(1, 'Agregá al menos un ingrediente'),
+  pct_notas_salida: z.coerce.number().finite().min(0).max(100),
+  pct_notas_corazon: z.coerce.number().finite().min(0).max(100),
+  pct_notas_fondo: z.coerce.number().finite().min(0).max(100),
+  concentracion_final: z.coerce.number().finite().gt(0).max(100),
+  ingredientes: z
+    .array(ingredienteSchema)
+    .min(1, 'Agregá al menos un ingrediente')
+    .max(100, 'Una fórmula no puede superar los 100 ingredientes'),
 });
 
 export type FormulaInput = z.input<typeof formulaSchema>;
@@ -100,17 +110,27 @@ export async function crearFormula(input: FormulaInput): Promise<FormulaActionRe
   const {
     data: { user },
   } = await supabase.auth.getUser();
-  if (!user) return { ok: false, error: 'Sesión expirada.' };
+  if (!user) return { ok: false, error: 'Sesión expirada. Volvé a iniciar sesión.' };
 
-  // Bloqueo de seguridad: un Acorde no puede contener otro Acorde
+  // Verificar que todos los ingredientes pertenezcan al usuario y bloquear Acorde dentro de Acorde
+  const uniqueMpIds = Array.from(
+    new Set(parsed.data.ingredientes.map((i) => i.id_materia_prima))
+  );
+  const { data: mps, error: errMps } = await supabase
+    .from('materias_primas')
+    .select('id, tipo_materia_prima')
+    .eq('user_id', user.id)
+    .in('id', uniqueMpIds);
+
+  if (errMps || !mps || mps.length !== uniqueMpIds.length) {
+    return {
+      ok: false,
+      error: 'Alguno de los ingredientes seleccionados no existe en tu boticario.',
+    };
+  }
+
   if (parsed.data.tipo === 'ACORDE') {
-    const mpIds = parsed.data.ingredientes.map((i) => i.id_materia_prima);
-    const { data: mps } = await supabase
-      .from('materias_primas')
-      .select('id, tipo_materia_prima')
-      .in('id', mpIds);
-
-    const contieneAcorde = (mps ?? []).some(
+    const contieneAcorde = mps.some(
       (m) => (m.tipo_materia_prima || '').toLowerCase() === 'acorde'
     );
     if (contieneAcorde) {
@@ -143,7 +163,7 @@ export async function crearFormula(input: FormulaInput): Promise<FormulaActionRe
   if (errFormula || !formulaCreada) {
     return {
       ok: false,
-      error: `Error al guardar la fórmula: ${errFormula?.message ?? 'desconocido'}`,
+      error: sanitizarErrorSupabase(errFormula, 'No se pudo guardar la fórmula.'),
     };
   }
 
@@ -158,10 +178,14 @@ export async function crearFormula(input: FormulaInput): Promise<FormulaActionRe
 
   if (errDetalles) {
     // Rollback manual del encabezado si falló el detalle
-    await supabase.from('formulas').delete().eq('id', formulaCreada.id);
+    await supabase
+      .from('formulas')
+      .delete()
+      .eq('id', formulaCreada.id)
+      .eq('user_id', user.id);
     return {
       ok: false,
-      error: `Error al guardar ingredientes: ${errDetalles.message}`,
+      error: sanitizarErrorSupabase(errDetalles, 'No se pudieron guardar los ingredientes de la fórmula.'),
     };
   }
 
@@ -175,6 +199,11 @@ export async function actualizarFormula(
   idFormula: number,
   input: FormulaInput
 ): Promise<FormulaActionResult> {
+  const idParsed = positiveIdSchema.safeParse(idFormula);
+  if (!idParsed.success) {
+    return { ok: false, error: 'Identificador de fórmula inválido.' };
+  }
+
   const parsed = formulaSchema.safeParse(input);
   if (!parsed.success) {
     return { ok: false, error: parsed.error.issues[0]?.message ?? 'Datos inválidos' };
@@ -189,16 +218,26 @@ export async function actualizarFormula(
   const {
     data: { user },
   } = await supabase.auth.getUser();
-  if (!user) return { ok: false, error: 'Sesión expirada.' };
+  if (!user) return { ok: false, error: 'Sesión expirada. Volvé a iniciar sesión.' };
+
+  const uniqueMpIds = Array.from(
+    new Set(parsed.data.ingredientes.map((i) => i.id_materia_prima))
+  );
+  const { data: mps, error: errMps } = await supabase
+    .from('materias_primas')
+    .select('id, tipo_materia_prima')
+    .eq('user_id', user.id)
+    .in('id', uniqueMpIds);
+
+  if (errMps || !mps || mps.length !== uniqueMpIds.length) {
+    return {
+      ok: false,
+      error: 'Alguno de los ingredientes seleccionados no existe en tu boticario.',
+    };
+  }
 
   if (parsed.data.tipo === 'ACORDE') {
-    const mpIds = parsed.data.ingredientes.map((i) => i.id_materia_prima);
-    const { data: mps } = await supabase
-      .from('materias_primas')
-      .select('id, tipo_materia_prima')
-      .in('id', mpIds);
-
-    const contieneAcorde = (mps ?? []).some(
+    const contieneAcorde = mps.some(
       (m) => (m.tipo_materia_prima || '').toLowerCase() === 'acorde'
     );
     if (contieneAcorde) {
@@ -213,7 +252,7 @@ export async function actualizarFormula(
   const concentracionFinal =
     parsed.data.tipo === 'ACORDE' ? 100 : parsed.data.concentracion_final;
 
-  const { error: errUpd } = await supabase
+  const { data: updatedFormula, error: errUpd } = await supabase
     .from('formulas')
     .update({
       nombre: nombreFinal,
@@ -224,25 +263,37 @@ export async function actualizarFormula(
       pct_notas_fondo: parsed.data.pct_notas_fondo,
       concentracion_final: concentracionFinal,
     })
-    .eq('id', idFormula)
-    .eq('user_id', user.id);
+    .eq('id', idParsed.data)
+    .eq('user_id', user.id)
+    .select('id')
+    .maybeSingle();
 
   if (errUpd) {
-    return { ok: false, error: `Error al actualizar fórmula: ${errUpd.message}` };
+    return {
+      ok: false,
+      error: sanitizarErrorSupabase(errUpd, 'No se pudo actualizar la fórmula.'),
+    };
+  }
+
+  if (!updatedFormula) {
+    return { ok: false, error: 'Fórmula no encontrada o sin permisos.' };
   }
 
   const { error: errDel } = await supabase
     .from('formula_detalle')
     .delete()
-    .eq('id_formula', idFormula);
+    .eq('id_formula', idParsed.data);
 
   if (errDel) {
-    return { ok: false, error: `Error al actualizar ingredientes: ${errDel.message}` };
+    return {
+      ok: false,
+      error: sanitizarErrorSupabase(errDel, 'No se pudieron actualizar los ingredientes.'),
+    };
   }
 
   const filasDetalle = calculo.detalles.map((d) => ({
     ...d,
-    id_formula: idFormula,
+    id_formula: idParsed.data,
   }));
 
   const { error: errIns } = await supabase
@@ -250,36 +301,44 @@ export async function actualizarFormula(
     .insert(filasDetalle);
 
   if (errIns) {
-    return { ok: false, error: `Error al guardar nuevos ingredientes: ${errIns.message}` };
+    return {
+      ok: false,
+      error: sanitizarErrorSupabase(errIns, 'No se pudieron guardar los nuevos ingredientes.'),
+    };
   }
 
   revalidatePath('/formulacion');
   revalidatePath('/simulador');
   revalidatePath('/calculadora');
-  return { ok: true, id: idFormula };
+  return { ok: true, id: idParsed.data };
 }
 
 export async function eliminarFormula(idFormula: number): Promise<FormulaActionResult> {
+  const idParsed = positiveIdSchema.safeParse(idFormula);
+  if (!idParsed.success) {
+    return { ok: false, error: 'Identificador de fórmula inválido.' };
+  }
+
   const supabase = await createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
-  if (!user) return { ok: false, error: 'Sesión expirada.' };
+  if (!user) return { ok: false, error: 'Sesión expirada. Volvé a iniciar sesión.' };
 
   const { error } = await supabase
     .from('formulas')
     .delete()
-    .eq('id', idFormula)
+    .eq('id', idParsed.data)
     .eq('user_id', user.id);
 
   if (error) {
-    if (error.code === '23503') {
-      return {
-        ok: false,
-        error: 'No se puede eliminar: esta fórmula ya tiene lotes de producción registrados.',
-      };
-    }
-    return { ok: false, error: `Error al eliminar: ${error.message}` };
+    return {
+      ok: false,
+      error: sanitizarErrorSupabase(error, 'No se pudo eliminar la fórmula.', {
+        foreignKey:
+          'No se puede eliminar: esta fórmula ya tiene lotes de producción registrados.',
+      }),
+    };
   }
 
   revalidatePath('/formulacion');

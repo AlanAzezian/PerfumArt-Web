@@ -13,6 +13,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import { sanitizarErrorAuth } from '@/lib/supabase/errors';
 import { useAccessibility } from '@/components/providers/AccessibilityProvider';
 import { AccessibilityModal } from '@/components/accessibility/AccessibilityModal';
 
@@ -78,8 +79,8 @@ export default function ActualizarClavePage() {
     e.preventDefault();
     setError(null);
 
-    if (password.length < 6) {
-      setError('La nueva contraseña debe tener al menos 6 caracteres.');
+    if (password.length < 8) {
+      setError('La nueva contraseña debe tener al menos 8 caracteres.');
       return;
     }
 
@@ -96,15 +97,7 @@ export default function ActualizarClavePage() {
       });
 
       if (updateError) {
-        if (
-          updateError.message
-            .toLowerCase()
-            .includes('different from the old password')
-        ) {
-          setError('La nueva contraseña debe ser diferente a la actual.');
-        } else {
-          setError(updateError.message);
-        }
+        setError(sanitizarErrorAuth(updateError, 'update-password'));
         return;
       }
 
@@ -199,7 +192,7 @@ export default function ActualizarClavePage() {
           ) : (
             <form onSubmit={handleSubmit} className="space-y-4">
               <p className="text-xs leading-relaxed text-pa-text-2">
-                Elegí una nueva contraseña segura de al menos 6 caracteres para tu cuenta de
+                Elegí una nueva contraseña segura de al menos 8 caracteres para tu cuenta de
                 PerfumArt.
               </p>
 
@@ -217,10 +210,10 @@ export default function ActualizarClavePage() {
                     type={verPassword ? 'text' : 'password'}
                     autoComplete="new-password"
                     required
-                    minLength={6}
+                    minLength={8}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Mínimo 6 caracteres"
+                    placeholder="Mínimo 8 caracteres"
                     className="pa-input w-full py-3 pl-10 pr-11 text-sm"
                   />
                   <button
@@ -248,7 +241,7 @@ export default function ActualizarClavePage() {
                     type={verConfirm ? 'text' : 'password'}
                     autoComplete="new-password"
                     required
-                    minLength={6}
+                    minLength={8}
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
                     placeholder="Repetí la nueva contraseña"

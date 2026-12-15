@@ -85,7 +85,8 @@ CREATE TABLE IF NOT EXISTS public.formulas (
     pct_notas_salida NUMERIC(5,2) NOT NULL CHECK (pct_notas_salida >= 0 AND pct_notas_salida <= 100),
     pct_notas_corazon NUMERIC(5,2) NOT NULL CHECK (pct_notas_corazon >= 0 AND pct_notas_corazon <= 100),
     pct_notas_fondo NUMERIC(5,2) NOT NULL CHECK (pct_notas_fondo >= 0 AND pct_notas_fondo <= 100),
-    concentracion_final NUMERIC(5,2) NOT NULL DEFAULT 20.00,
+    concentracion_final NUMERIC(5,2) NOT NULL DEFAULT 20.00
+        CHECK (concentracion_final > 0 AND concentracion_final <= 100),
     fecha_creacion TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -115,7 +116,8 @@ CREATE TABLE IF NOT EXISTS public.lotes_produccion (
     codigo_lote TEXT NOT NULL,
     id_formula BIGINT NOT NULL REFERENCES public.formulas(id) ON DELETE RESTRICT,
     es_acorde BOOLEAN NOT NULL DEFAULT FALSE,
-    concentracion_pct NUMERIC(5,2) NOT NULL DEFAULT 20.00,
+    concentracion_pct NUMERIC(5,2) NOT NULL DEFAULT 20.00
+        CHECK (concentracion_pct > 0 AND concentracion_pct <= 100),
     id_solvente BIGINT REFERENCES public.materias_primas(id) ON DELETE SET NULL,
     unidades_producidas INTEGER NOT NULL CHECK (unidades_producidas > 0),
     volumen_total_ml NUMERIC(12,3) NOT NULL CHECK (volumen_total_ml > 0),
@@ -147,6 +149,7 @@ CREATE INDEX IF NOT EXISTS idx_lote_detalle_lote
 CREATE OR REPLACE FUNCTION public.set_updated_at()
 RETURNS TRIGGER
 LANGUAGE plpgsql
+SET search_path = public
 AS $$
 BEGIN
     NEW.updated_at = now();
@@ -294,6 +297,33 @@ CREATE TRIGGER on_auth_user_created
     AFTER INSERT ON auth.users
     FOR EACH ROW EXECUTE FUNCTION public.handle_new_user();
 
+-- Bloquear ejecución directa desde clientes públicos/autenticados (solo lo invoca el trigger)
+REVOKE ALL ON FUNCTION public.seed_materias_primas_usuario(UUID) FROM PUBLIC, anon, authenticated;
+
+-- Proteger campos sensibles de perfiles_usuario contra auto-escalamiento
+CREATE OR REPLACE FUNCTION public.proteger_campos_perfil()
+RETURNS TRIGGER
+LANGUAGE plpgsql
+SET search_path = public
+AS $$
+BEGIN
+    IF auth.uid() IS NOT NULL THEN
+        IF NEW.rol IS DISTINCT FROM OLD.rol THEN
+            RAISE EXCEPTION 'No tenés permisos para modificar el rol de la cuenta';
+        END IF;
+        IF NEW.email IS DISTINCT FROM OLD.email THEN
+            RAISE EXCEPTION 'El correo electrónico solo puede modificarse desde autenticación';
+        END IF;
+    END IF;
+    RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS trg_perfiles_proteger_campos ON public.perfiles_usuario;
+CREATE TRIGGER trg_perfiles_proteger_campos
+    BEFORE UPDATE ON public.perfiles_usuario
+    FOR EACH ROW EXECUTE FUNCTION public.proteger_campos_perfil();
+
 -- ----------------------------------------------------------------------------
 -- 7. ROW LEVEL SECURITY (RLS)
 -- ----------------------------------------------------------------------------
@@ -321,10 +351,17 @@ DROP POLICY IF EXISTS "concentraciones_select_auth" ON public.concentraciones_co
 CREATE POLICY "concentraciones_select_auth" ON public.concentraciones_comerciales
     FOR SELECT TO authenticated USING (true);
 
--- Perfil propio
+-- Perfil propio (lectura y actualización controlada; sin borrado ni cambio de rol)
 DROP POLICY IF EXISTS "perfiles_own_all" ON public.perfiles_usuario;
-CREATE POLICY "perfiles_own_all" ON public.perfiles_usuario
-    FOR ALL TO authenticated
+DROP POLICY IF EXISTS "perfiles_own_select" ON public.perfiles_usuario;
+DROP POLICY IF EXISTS "perfiles_own_update" ON public.perfiles_usuario;
+
+CREATE POLICY "perfiles_own_select" ON public.perfiles_usuario
+    FOR SELECT TO authenticated
+    USING (auth.uid() = id);
+
+CREATE POLICY "perfiles_own_update" ON public.perfiles_usuario
+    FOR UPDATE TO authenticated
     USING (auth.uid() = id)
     WITH CHECK (auth.uid() = id);
 
@@ -342,7 +379,7 @@ CREATE POLICY "formulas_own_all" ON public.formulas
     USING (auth.uid() = user_id)
     WITH CHECK (auth.uid() = user_id);
 
--- Detalle de fórmulas (hereda propiedad desde formulas)
+-- Detalle de fórmulas (hereda propiedad desde formulas y valida pertenencia de materia prima)
 DROP POLICY IF EXISTS "formula_detalle_own_all" ON public.formula_detalle;
 CREATE POLICY "formula_detalle_own_all" ON public.formula_detalle
     FOR ALL TO authenticated
@@ -359,16 +396,36 @@ CREATE POLICY "formula_detalle_own_all" ON public.formula_detalle
             WHERE f.id = formula_detalle.id_formula
               AND f.user_id = auth.uid()
         )
+        AND EXISTS (
+            SELECT 1 FROM public.materias_primas mp
+            WHERE mp.id = formula_detalle.id_materia_prima
+              AND mp.user_id = auth.uid()
+        )
     );
 
--- Lotes propios
+-- Lotes propios (valida pertenencia de fórmula y solvente)
 DROP POLICY IF EXISTS "lotes_produccion_own_all" ON public.lotes_produccion;
 CREATE POLICY "lotes_produccion_own_all" ON public.lotes_produccion
     FOR ALL TO authenticated
     USING (auth.uid() = user_id)
-    WITH CHECK (auth.uid() = user_id);
+    WITH CHECK (
+        auth.uid() = user_id
+        AND EXISTS (
+            SELECT 1 FROM public.formulas f
+            WHERE f.id = lotes_produccion.id_formula
+              AND f.user_id = auth.uid()
+        )
+        AND (
+            lotes_produccion.id_solvente IS NULL
+            OR EXISTS (
+                SELECT 1 FROM public.materias_primas mp
+                WHERE mp.id = lotes_produccion.id_solvente
+                  AND mp.user_id = auth.uid()
+            )
+        )
+    );
 
--- Detalle de insumos del lote (hereda propiedad desde lotes_produccion)
+-- Detalle de insumos del lote (hereda propiedad desde lotes_produccion y valida materia prima)
 DROP POLICY IF EXISTS "lote_detalle_insumos_own_all" ON public.lote_detalle_insumos;
 CREATE POLICY "lote_detalle_insumos_own_all" ON public.lote_detalle_insumos
     FOR ALL TO authenticated
@@ -384,6 +441,11 @@ CREATE POLICY "lote_detalle_insumos_own_all" ON public.lote_detalle_insumos
             SELECT 1 FROM public.lotes_produccion lp
             WHERE lp.id = lote_detalle_insumos.id_lote
               AND lp.user_id = auth.uid()
+        )
+        AND EXISTS (
+            SELECT 1 FROM public.materias_primas mp
+            WHERE mp.id = lote_detalle_insumos.id_materia_prima
+              AND mp.user_id = auth.uid()
         )
     );
 
@@ -408,8 +470,12 @@ BEGIN
         RAISE EXCEPTION 'No autenticado';
     END IF;
 
-    IF p_cantidad IS NULL OR p_cantidad <= 0 THEN
-        RAISE EXCEPTION 'La cantidad a reponer debe ser mayor a 0';
+    IF p_id_materia_prima IS NULL OR p_id_materia_prima <= 0 THEN
+        RAISE EXCEPTION 'Materia prima inválida';
+    END IF;
+
+    IF p_cantidad IS NULL OR p_cantidad <= 0 OR p_cantidad > 1000000 THEN
+        RAISE EXCEPTION 'La cantidad a reponer debe estar entre 0 y 1.000.000 g';
     END IF;
 
     UPDATE public.materias_primas
@@ -445,15 +511,29 @@ AS $$
 DECLARE
     v_user_id UUID := auth.uid();
     v_id_lote BIGINT;
-    v_item JSONB;
-    v_mp_id BIGINT;
-    v_req NUMERIC;
-    v_unidad TEXT;
+    v_rec RECORD;
     v_mp_nombre TEXT;
     v_mp_stock NUMERIC;
+    v_codigo_limpio TEXT := trim(COALESCE(p_codigo_lote, ''));
 BEGIN
     IF v_user_id IS NULL THEN
         RAISE EXCEPTION 'No autenticado';
+    END IF;
+
+    IF length(v_codigo_limpio) < 3 OR length(v_codigo_limpio) > 60 THEN
+        RAISE EXCEPTION 'Código de lote inválido';
+    END IF;
+
+    IF p_unidades IS NULL OR p_unidades <= 0 OR p_unidades > 100000 THEN
+        RAISE EXCEPTION 'Cantidad de unidades inválida';
+    END IF;
+
+    IF p_volumen_total IS NULL OR p_volumen_total <= 0 OR p_volumen_total > 10000000 THEN
+        RAISE EXCEPTION 'Volumen total inválido';
+    END IF;
+
+    IF p_concentracion_pct IS NULL OR p_concentracion_pct <= 0 OR p_concentracion_pct > 100 THEN
+        RAISE EXCEPTION 'Porcentaje de concentración inválido';
     END IF;
 
     IF NOT EXISTS (
@@ -463,29 +543,52 @@ BEGIN
         RAISE EXCEPTION 'Fórmula no encontrada o sin permisos';
     END IF;
 
-    IF p_insumos IS NULL OR jsonb_array_length(p_insumos) = 0 THEN
-        RAISE EXCEPTION 'Debe indicar al menos un insumo para producir el lote';
+    IF p_id_solvente IS NOT NULL AND NOT EXISTS (
+        SELECT 1 FROM public.materias_primas
+        WHERE id = p_id_solvente AND user_id = v_user_id
+    ) THEN
+        RAISE EXCEPTION 'Solvente no encontrado o sin permisos';
     END IF;
 
-    -- 1. Validar stock disponible con bloqueo de fila (FOR UPDATE)
-    FOR v_item IN SELECT * FROM jsonb_array_elements(p_insumos)
-    LOOP
-        v_mp_id := (v_item->>'id_materia_prima')::BIGINT;
-        v_req := (v_item->>'cantidad_requerida')::NUMERIC;
+    IF p_insumos IS NULL OR jsonb_typeof(p_insumos) <> 'array'
+       OR jsonb_array_length(p_insumos) = 0 OR jsonb_array_length(p_insumos) > 200 THEN
+        RAISE EXCEPTION 'Lista de insumos inválida';
+    END IF;
 
+    IF EXISTS (
+        SELECT 1
+        FROM jsonb_array_elements(p_insumos) AS elem
+        WHERE (elem->>'id_materia_prima') IS NULL
+           OR (elem->>'cantidad_requerida') IS NULL
+           OR (elem->>'id_materia_prima')::BIGINT <= 0
+           OR (elem->>'cantidad_requerida')::NUMERIC <= 0
+           OR (elem->>'cantidad_requerida')::NUMERIC > 10000000
+    ) THEN
+        RAISE EXCEPTION 'Todos los insumos deben tener ID válido y cantidad mayor a 0';
+    END IF;
+
+    -- 1. Validar stock disponible consolidando duplicados y bloqueando en orden determinístico
+    FOR v_rec IN
+        SELECT
+            (elem->>'id_materia_prima')::BIGINT AS mp_id,
+            SUM((elem->>'cantidad_requerida')::NUMERIC) AS total_req
+        FROM jsonb_array_elements(p_insumos) AS elem
+        GROUP BY (elem->>'id_materia_prima')::BIGINT
+        ORDER BY (elem->>'id_materia_prima')::BIGINT
+    LOOP
         SELECT nombre, stock_actual
         INTO v_mp_nombre, v_mp_stock
         FROM public.materias_primas
-        WHERE id = v_mp_id AND user_id = v_user_id
+        WHERE id = v_rec.mp_id AND user_id = v_user_id
         FOR UPDATE;
 
         IF NOT FOUND THEN
-            RAISE EXCEPTION 'Materia prima no encontrada (ID: %)', v_mp_id;
+            RAISE EXCEPTION 'Materia prima no encontrada (ID: %)', v_rec.mp_id;
         END IF;
 
-        IF v_mp_stock < v_req THEN
+        IF v_mp_stock < v_rec.total_req THEN
             RAISE EXCEPTION 'Stock insuficiente para: % (Disponible: % g, Requerido: % g)',
-                v_mp_nombre, round(v_mp_stock, 2), round(v_req, 2);
+                v_mp_nombre, round(v_mp_stock, 2), round(v_rec.total_req, 2);
         END IF;
     END LOOP;
 
@@ -496,27 +599,31 @@ BEGIN
         volumen_total_ml, estado
     )
     VALUES (
-        v_user_id, p_codigo_lote, p_id_formula, COALESCE(p_es_acorde, FALSE),
-        COALESCE(p_concentracion_pct, 20.00), p_id_solvente, p_unidades,
+        v_user_id, v_codigo_limpio, p_id_formula, COALESCE(p_es_acorde, FALSE),
+        p_concentracion_pct, p_id_solvente, p_unidades,
         p_volumen_total, 'MACERACION'
     )
     RETURNING id INTO v_id_lote;
 
-    -- 3. Registrar desglose y descontar gramos en materias_primas
-    FOR v_item IN SELECT * FROM jsonb_array_elements(p_insumos)
+    -- 3. Registrar desglose consolidado y descontar gramos en materias_primas
+    FOR v_rec IN
+        SELECT
+            (elem->>'id_materia_prima')::BIGINT AS mp_id,
+            SUM((elem->>'cantidad_requerida')::NUMERIC) AS total_req,
+            COALESCE(NULLIF(left(trim(elem->>'unidad_medida'), 16), ''), 'g') AS unidad
+        FROM jsonb_array_elements(p_insumos) AS elem
+        GROUP BY (elem->>'id_materia_prima')::BIGINT,
+                 COALESCE(NULLIF(left(trim(elem->>'unidad_medida'), 16), ''), 'g')
+        ORDER BY (elem->>'id_materia_prima')::BIGINT
     LOOP
-        v_mp_id := (v_item->>'id_materia_prima')::BIGINT;
-        v_req := (v_item->>'cantidad_requerida')::NUMERIC;
-        v_unidad := COALESCE(v_item->>'unidad_medida', 'g');
-
         INSERT INTO public.lote_detalle_insumos (
             id_lote, id_materia_prima, cantidad_descontada, unidad_medida
         )
-        VALUES (v_id_lote, v_mp_id, v_req, v_unidad);
+        VALUES (v_id_lote, v_rec.mp_id, v_rec.total_req, v_rec.unidad);
 
         UPDATE public.materias_primas
-        SET stock_actual = stock_actual - v_req
-        WHERE id = v_mp_id AND user_id = v_user_id;
+        SET stock_actual = stock_actual - v_rec.total_req
+        WHERE id = v_rec.mp_id AND user_id = v_user_id;
     END LOOP;
 
     RETURN v_id_lote;
@@ -554,8 +661,12 @@ BEGIN
         RAISE EXCEPTION 'No autenticado';
     END IF;
 
-    IF p_nuevo_estado NOT IN ('MACERACION', 'MADURADO', 'EMBOTELLADO') THEN
-        RAISE EXCEPTION 'Estado inválido: %', p_nuevo_estado;
+    IF p_id_lote IS NULL OR p_id_lote <= 0 THEN
+        RAISE EXCEPTION 'Lote inválido';
+    END IF;
+
+    IF p_nuevo_estado NOT IN ('MADURADO', 'EMBOTELLADO') THEN
+        RAISE EXCEPTION 'Transición de estado inválida';
     END IF;
 
     SELECT
@@ -581,7 +692,7 @@ BEGIN
         v_pct_c,
         v_pct_f
     FROM public.lotes_produccion lp
-    JOIN public.formulas f ON lp.id_formula = f.id
+    JOIN public.formulas f ON lp.id_formula = f.id AND f.user_id = v_user_id
     LEFT JOIN public.familias_olfativas fam ON f.id_familia = fam.id
     WHERE lp.id = p_id_lote
       AND lp.user_id = v_user_id
@@ -591,13 +702,20 @@ BEGIN
         RAISE EXCEPTION 'Lote no encontrado';
     END IF;
 
+    IF v_estado_anterior = 'EMBOTELLADO' THEN
+        RAISE EXCEPTION 'Este lote ya fue embotellado y no puede modificarse';
+    END IF;
+
+    IF v_estado_anterior = 'MADURADO' AND p_nuevo_estado <> 'EMBOTELLADO' THEN
+        RAISE EXCEPTION 'Transición de estado inválida';
+    END IF;
+
     UPDATE public.lotes_produccion
     SET estado = p_nuevo_estado
     WHERE id = p_id_lote AND user_id = v_user_id;
 
-    -- Si pasa por primera vez a EMBOTELLADO y es un Acorde, incorporarlo al Inventario
+    -- Si pasa a EMBOTELLADO y es un Acorde, incorporarlo al Inventario
     IF p_nuevo_estado = 'EMBOTELLADO'
-       AND v_estado_anterior <> 'EMBOTELLADO'
        AND (v_es_acorde = TRUE OR v_tipo_formula = 'ACORDE')
     THEN
         IF v_pct_f >= v_pct_c AND v_pct_f >= v_pct_s THEN
@@ -612,6 +730,10 @@ BEGIN
         FROM public.tipos_materia_prima
         WHERE nombre = 'Acorde'
         LIMIT 1;
+
+        IF v_id_tipo_acorde IS NULL THEN
+            RAISE EXCEPTION 'Catálogo incompleto: falta el tipo Acorde';
+        END IF;
 
         SELECT id INTO v_id_mp_existente
         FROM public.materias_primas
@@ -630,7 +752,7 @@ BEGIN
                 tipo_materia_prima, familia_olfativa, estrato_piramide
             )
             VALUES (
-                v_user_id, trim(v_nombre_formula), COALESCE(v_id_tipo_acorde, 9), 100.0, 'g',
+                v_user_id, trim(v_nombre_formula), v_id_tipo_acorde, 100.0, 'g',
                 v_volumen, 5.0, v_codigo_lote,
                 'Acorde', v_nombre_familia, v_estrato_dominante
             );
@@ -646,3 +768,12 @@ BEGIN
     );
 END;
 $$;
+
+REVOKE ALL ON FUNCTION public.reponer_stock_materia_prima(BIGINT, NUMERIC) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.reponer_stock_materia_prima(BIGINT, NUMERIC) TO authenticated;
+
+REVOKE ALL ON FUNCTION public.registrar_lote_produccion(BIGINT, TEXT, INTEGER, NUMERIC, NUMERIC, BIGINT, BOOLEAN, JSONB) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.registrar_lote_produccion(BIGINT, TEXT, INTEGER, NUMERIC, NUMERIC, BIGINT, BOOLEAN, JSONB) TO authenticated;
+
+REVOKE ALL ON FUNCTION public.avanzar_estado_lote(BIGINT, TEXT) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.avanzar_estado_lote(BIGINT, TEXT) TO authenticated;

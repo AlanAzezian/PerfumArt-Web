@@ -1,10 +1,12 @@
 'use client';
 
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   Beaker,
   Calculator,
+  ChevronDown,
   Eye,
   FlaskConical,
   KeyRound,
@@ -16,6 +18,7 @@ import {
 } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { useAccessibility } from '@/components/providers/AccessibilityProvider';
+import { usePerfumArtData } from '@/components/providers/PerfumArtDataProvider';
 import { AccessibilityModal } from '@/components/accessibility/AccessibilityModal';
 
 interface AppShellProps {
@@ -37,13 +40,55 @@ const DESKTOP_EXTRA_ITEMS = [
 export function AppShell({ userEmail, children }: AppShellProps) {
   const pathname = usePathname();
   const router = useRouter();
-  const { abrirModalAccesibilidad } = useAccessibility();
+  const { abrirModalAccesibilidad, resetSessionPreferences } = useAccessibility();
+  const { clearData } = usePerfumArtData();
+
+  const [menuUsuarioAbierto, setMenuUsuarioAbierto] = useState(false);
+  const [cerrandoSesion, setCerrandoSesion] = useState(false);
+  const menuUsuarioRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!menuUsuarioAbierto) return;
+
+    const handleClickOutside = (event: MouseEvent) => {
+      if (
+        menuUsuarioRef.current &&
+        !menuUsuarioRef.current.contains(event.target as Node)
+      ) {
+        setMenuUsuarioAbierto(false);
+      }
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setMenuUsuarioAbierto(false);
+      }
+    };
+
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [menuUsuarioAbierto]);
 
   const handleLogout = async () => {
-    const supabase = createClient();
-    await supabase.auth.signOut();
-    router.push('/login');
-    router.refresh();
+    if (cerrandoSesion) return;
+    setCerrandoSesion(true);
+    setMenuUsuarioAbierto(false);
+
+    // Purgar caché en memoria y preferencias locales antes de cerrar sesión
+    clearData();
+    resetSessionPreferences();
+
+    try {
+      const supabase = createClient();
+      await supabase.auth.signOut();
+    } finally {
+      router.replace('/login');
+      router.refresh();
+    }
   };
 
   return (
@@ -132,37 +177,58 @@ export function AppShell({ userEmail, children }: AppShellProps) {
               <span>Accesibilidad y Tema</span>
             </button>
 
-            <div className="rounded-2xl border border-pa-border bg-pa-surface-2 p-3">
-              <div className="flex items-center gap-2.5">
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-pa-gold-container text-pa-gold">
-                  <Beaker className="h-4 w-4" />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-xs font-semibold text-pa-text">
-                    {userEmail ?? 'Perfumista'}
-                  </p>
-                  <p className="text-[10px] uppercase tracking-wider text-pa-gold-muted">
-                    Sesión activa
-                  </p>
-                </div>
-              </div>
-              <div className="mt-3 space-y-1.5">
-                <Link
-                  href="/actualizar-clave"
-                  className="flex w-full items-center justify-center gap-2 rounded-xl border border-pa-border bg-pa-surface py-2 text-xs font-semibold text-pa-text-2 transition hover:border-pa-gold-muted hover:text-pa-gold"
+            {/* Bloque compacto y contraído de cuenta de usuario */}
+            <div ref={menuUsuarioRef} className="relative">
+              {menuUsuarioAbierto && (
+                <div
+                  id="menu-usuario-sidebar"
+                  role="menu"
+                  aria-label="Opciones de cuenta"
+                  className="absolute bottom-full left-0 right-0 z-30 mb-2 space-y-1 rounded-2xl border border-pa-border bg-pa-surface p-2 shadow-xl"
                 >
-                  <KeyRound className="h-3.5 w-3.5" />
-                  Cambiar contraseña
-                </Link>
-                <button
-                  type="button"
-                  onClick={handleLogout}
-                  className="flex w-full items-center justify-center gap-2 rounded-xl border border-pa-border bg-pa-surface py-2 text-xs font-semibold text-pa-text-2 transition hover:border-pa-danger-stroke hover:text-pa-danger-text"
-                >
-                  <LogOut className="h-3.5 w-3.5" />
-                  Cerrar sesión
-                </button>
-              </div>
+                  <Link
+                    href="/actualizar-clave"
+                    role="menuitem"
+                    onClick={() => setMenuUsuarioAbierto(false)}
+                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-pa-text-2 transition hover:bg-pa-surface-2 hover:text-pa-gold"
+                  >
+                    <KeyRound className="h-3.5 w-3.5 shrink-0" />
+                    <span>Cambiar contraseña</span>
+                  </Link>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={cerrandoSesion}
+                    onClick={handleLogout}
+                    className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-xs font-semibold text-pa-text-2 transition hover:bg-pa-danger-bg hover:text-pa-danger-text disabled:opacity-50"
+                  >
+                    <LogOut className="h-3.5 w-3.5 shrink-0" />
+                    <span>{cerrandoSesion ? 'Cerrando sesión...' : 'Cerrar sesión'}</span>
+                  </button>
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setMenuUsuarioAbierto((abierto) => !abierto)}
+                aria-expanded={menuUsuarioAbierto}
+                aria-controls="menu-usuario-sidebar"
+                aria-haspopup="menu"
+                title={userEmail ?? 'Cuenta de perfumista'}
+                className="flex w-full items-center gap-2.5 rounded-2xl border border-pa-border bg-pa-surface-2 px-3 py-2.5 text-left transition hover:border-pa-gold-muted"
+              >
+                <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-pa-gold-container text-pa-gold">
+                  <Beaker className="h-3.5 w-3.5" />
+                </div>
+                <span className="min-w-0 flex-1 truncate text-xs font-semibold text-pa-text">
+                  {userEmail ?? 'Perfumista'}
+                </span>
+                <ChevronDown
+                  className={`h-4 w-4 shrink-0 text-pa-text-2 transition-transform duration-150 ${
+                    menuUsuarioAbierto ? 'rotate-180 text-pa-gold' : ''
+                  }`}
+                />
+              </button>
             </div>
           </div>
         </div>
@@ -210,8 +276,9 @@ export function AppShell({ userEmail, children }: AppShellProps) {
             </Link>
             <button
               type="button"
+              disabled={cerrandoSesion}
               onClick={handleLogout}
-              className="rounded-xl border border-pa-border bg-pa-surface p-2 text-pa-text-2 transition hover:text-pa-danger-text"
+              className="rounded-xl border border-pa-border bg-pa-surface p-2 text-pa-text-2 transition hover:text-pa-danger-text disabled:opacity-50"
               aria-label="Cerrar sesión"
             >
               <LogOut className="h-4 w-4" />

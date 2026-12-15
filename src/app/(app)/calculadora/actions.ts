@@ -3,22 +3,23 @@
 import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { createClient } from '@/lib/supabase/server';
+import { sanitizarErrorSupabase } from '@/lib/supabase/errors';
 
 const insumoDescuentoSchema = z.object({
   id_materia_prima: z.coerce.number().int().positive(),
-  cantidad_requerida: z.coerce.number().gt(0),
-  unidad_medida: z.string().default('g'),
+  cantidad_requerida: z.coerce.number().finite().gt(0).max(10_000_000),
+  unidad_medida: z.string().trim().min(1).max(16).default('g'),
 });
 
 const producirLoteSchema = z.object({
   id_formula: z.coerce.number().int().positive(),
-  codigo_lote: z.string().trim().min(3).max(60),
-  unidades: z.coerce.number().int().positive(),
-  volumen_total: z.coerce.number().gt(0),
-  concentracion_pct: z.coerce.number().gt(0).max(100),
+  codigo_lote: z.string().trim().min(3, 'El código de lote debe tener al menos 3 caracteres.').max(60),
+  unidades: z.coerce.number().int().positive().max(100_000),
+  volumen_total: z.coerce.number().finite().gt(0).max(10_000_000),
+  concentracion_pct: z.coerce.number().finite().gt(0).max(100),
   id_solvente: z.coerce.number().int().positive().nullable(),
   es_acorde: z.boolean(),
-  insumos: z.array(insumoDescuentoSchema).min(1),
+  insumos: z.array(insumoDescuentoSchema).min(1).max(200),
 });
 
 export type ProducirLoteInput = z.input<typeof producirLoteSchema>;
@@ -39,6 +40,13 @@ export async function producirLote(input: ProducirLoteInput): Promise<ProducirLo
   }
 
   const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) {
+    return { ok: false, error: 'Sesión expirada. Volvé a iniciar sesión.' };
+  }
+
   const { data, error } = await supabase.rpc('registrar_lote_produccion', {
     p_id_formula: parsed.data.id_formula,
     p_codigo_lote: parsed.data.codigo_lote,
@@ -55,7 +63,12 @@ export async function producirLote(input: ProducirLoteInput): Promise<ProducirLo
   });
 
   if (error) {
-    return { ok: false, error: error.message };
+    return {
+      ok: false,
+      error: sanitizarErrorSupabase(error, 'No se pudo registrar el lote de producción.', {
+        unique: 'Ya existe un lote registrado con ese código.',
+      }),
+    };
   }
 
   revalidatePath('/inventario');

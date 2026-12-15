@@ -118,7 +118,7 @@ async function AuthenticatedShell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <PerfumArtDataProvider initialData={initialData}>
+    <PerfumArtDataProvider key={user.id} userId={user.id} initialData={initialData}>
       <AppShell userEmail={user.email ?? null}>{children}</AppShell>
     </PerfumArtDataProvider>
   );

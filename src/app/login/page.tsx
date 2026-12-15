@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft, Eye, EyeOff, Lock, Mail, Sparkles } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
+import { sanitizarErrorAuth } from '@/lib/supabase/errors';
 import { useAccessibility } from '@/components/providers/AccessibilityProvider';
 import { AccessibilityModal } from '@/components/accessibility/AccessibilityModal';
 
@@ -42,12 +43,12 @@ export default function LoginPage() {
         );
 
         if (resetError) {
-          setError(resetError.message);
+          setError(sanitizarErrorAuth(resetError, 'recovery'));
           return;
         }
 
         setMensajeOk(
-          'Te enviamos un enlace para restablecer tu contraseña. Revisá tu bandeja de entrada (y la carpeta de spam).'
+          'Si el correo está registrado, te enviamos un enlace para restablecer tu contraseña. Revisá tu bandeja de entrada (y la carpeta de spam).'
         );
       } catch {
         setError('No se pudo conectar con el servidor de autenticación.');
@@ -61,8 +62,8 @@ export default function LoginPage() {
       setError('Completá tu email y contraseña para continuar.');
       return;
     }
-    if (modo === 'register' && password.length < 6) {
-      setError('La contraseña debe tener al menos 6 caracteres.');
+    if (modo === 'register' && password.length < 8) {
+      setError('La contraseña debe tener al menos 8 caracteres.');
       return;
     }
 
@@ -77,13 +78,7 @@ export default function LoginPage() {
         });
 
         if (signInError) {
-          if (signInError.message.toLowerCase().includes('invalid login credentials')) {
-            setError('Email o contraseña incorrectos.');
-          } else if (signInError.message.toLowerCase().includes('email not confirmed')) {
-            setError('Tu correo aún no fue confirmado. Revisá tu bandeja de entrada.');
-          } else {
-            setError(signInError.message);
-          }
+          setError(sanitizarErrorAuth(signInError, 'login'));
           return;
         }
 
@@ -99,7 +94,7 @@ export default function LoginPage() {
         });
 
         if (signUpError) {
-          setError(signUpError.message);
+          setError(sanitizarErrorAuth(signUpError, 'register'));
           return;
         }
 
@@ -259,7 +254,7 @@ export default function LoginPage() {
                     type={verPassword ? 'text' : 'password'}
                     autoComplete={modo === 'login' ? 'current-password' : 'new-password'}
                     required
-                    minLength={6}
+                    minLength={modo === 'register' ? 8 : 6}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                     placeholder="••••••••"
