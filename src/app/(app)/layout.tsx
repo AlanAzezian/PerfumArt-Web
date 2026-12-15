@@ -1,7 +1,20 @@
 import { Suspense } from 'react';
 import { redirect } from 'next/navigation';
 import { createClient } from '@/lib/supabase/server';
+import type {
+  FamiliaOlfativa,
+  Formula,
+  FormulaDetalle,
+  LoteProduccion,
+  MateriaPrima,
+  TipoMateriaPrima,
+} from '@/types/database';
 import { AppShell } from '@/components/layout/AppShell';
+import {
+  PerfumArtDataProvider,
+  agruparFormulasConDetalles,
+  type PerfumArtInitialData,
+} from '@/components/providers/PerfumArtDataProvider';
 
 async function AuthenticatedShell({ children }: { children: React.ReactNode }) {
   const supabase = await createClient();
@@ -13,7 +26,68 @@ async function AuthenticatedShell({ children }: { children: React.ReactNode }) {
     redirect('/login');
   }
 
-  return <AppShell userEmail={user.email ?? null}>{children}</AppShell>;
+  // Carga paralela única de todo el taller al entrar a (app)
+  const [
+    { data: tipos },
+    { data: familias },
+    { data: materiasPrimas },
+    { data: formulas },
+    { data: detalles },
+    { data: lotes },
+  ] = await Promise.all([
+    supabase
+      .from('tipos_materia_prima')
+      .select('*')
+      .order('nombre', { ascending: true }),
+    supabase
+      .from('familias_olfativas')
+      .select('*')
+      .order('nombre', { ascending: true }),
+    supabase
+      .from('materias_primas')
+      .select('*')
+      .order('nombre', { ascending: true }),
+    supabase.from('formulas').select('*').order('id', { ascending: false }),
+    supabase.from('formula_detalle').select('*'),
+    supabase
+      .from('lotes_produccion')
+      .select(
+        `
+        *,
+        formula:formulas (
+          id,
+          nombre,
+          tipo,
+          pct_notas_salida,
+          pct_notas_corazon,
+          pct_notas_fondo,
+          concentracion_final
+        ),
+        solvente:materias_primas!lotes_produccion_id_solvente_fkey (
+          id,
+          nombre
+        )
+      `
+      )
+      .order('id', { ascending: false }),
+  ]);
+
+  const initialData: PerfumArtInitialData = {
+    tiposMateriaPrima: (tipos ?? []) as TipoMateriaPrima[],
+    familiasOlfativas: (familias ?? []) as FamiliaOlfativa[],
+    materiasPrimas: (materiasPrimas ?? []) as MateriaPrima[],
+    formulas: agruparFormulasConDetalles(
+      (formulas ?? []) as Formula[],
+      (detalles ?? []) as FormulaDetalle[]
+    ),
+    lotes: (lotes ?? []) as unknown as LoteProduccion[],
+  };
+
+  return (
+    <PerfumArtDataProvider initialData={initialData}>
+      <AppShell userEmail={user.email ?? null}>{children}</AppShell>
+    </PerfumArtDataProvider>
+  );
 }
 
 function ShellFallback() {

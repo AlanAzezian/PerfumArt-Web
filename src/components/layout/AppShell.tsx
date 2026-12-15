@@ -53,7 +53,7 @@ export function AppShell({ userEmail, children }: AppShellProps) {
         <div className="flex h-full flex-col justify-between p-5">
           <div>
             {/* Brand */}
-            <Link href="/inventario" className="flex items-center gap-3 px-2 py-1">
+            <Link href="/inventario" prefetch={true} className="flex items-center gap-3 px-2 py-1">
               <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-pa-gold-muted bg-pa-gold-container text-pa-gold">
                 <Sparkles className="h-5 w-5" />
               </div>
@@ -78,6 +78,7 @@ export function AppShell({ userEmail, children }: AppShellProps) {
                   <Link
                     key={item.href}
                     href={item.href}
+                    prefetch={true}
                     className={`flex items-center gap-3 rounded-2xl px-3.5 py-3 text-sm font-semibold transition ${
                       active
                         ? 'border border-pa-gold-muted/60 bg-pa-gold-container text-pa-gold-light'
@@ -102,6 +103,7 @@ export function AppShell({ userEmail, children }: AppShellProps) {
                     <Link
                       key={item.href}
                       href={item.href}
+                      prefetch={true}
                       className={`flex items-center gap-3 rounded-2xl px-3.5 py-3 text-sm font-semibold transition ${
                         active
                           ? 'border border-pa-gold-muted/60 bg-pa-gold-container text-pa-gold-light'
@@ -170,7 +172,7 @@ export function AppShell({ userEmail, children }: AppShellProps) {
       <div className="flex min-w-0 flex-1 flex-col md:pl-68">
         {/* Top Bar Mobile */}
         <header className="sticky top-0 z-30 flex items-center justify-between border-b border-pa-border bg-pa-bg/95 px-4 py-3 backdrop-blur-md md:hidden">
-          <Link href="/inventario" className="flex items-center gap-2.5">
+          <Link href="/inventario" prefetch={true} className="flex items-center gap-2.5">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-pa-gold-muted bg-pa-gold-container text-pa-gold">
               <Sparkles className="h-4 w-4" />
             </div>
@@ -180,6 +182,7 @@ export function AppShell({ userEmail, children }: AppShellProps) {
           <div className="flex items-center gap-2">
             <Link
               href="/lotes"
+              prefetch={true}
               className={`rounded-xl border px-2.5 py-2 text-xs font-semibold transition ${
                 pathname.startsWith('/lotes')
                   ? 'border-pa-gold bg-pa-gold-container text-pa-gold-light'
@@ -236,6 +239,7 @@ export function AppShell({ userEmail, children }: AppShellProps) {
               <Link
                 key={item.href}
                 href={item.href}
+                prefetch={true}
                 className="flex flex-col items-center gap-1 py-1"
               >
                 <span

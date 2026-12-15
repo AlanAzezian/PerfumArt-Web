@@ -1,65 +1,43 @@
-import { createClient } from '@/lib/supabase/server';
-import type {
-  FamiliaOlfativa,
-  Formula,
-  FormulaDetalle,
-  MateriaPrima,
-  TipoFormulacion,
-} from '@/types/database';
-import {
-  FormulacionClient,
-  type FormulaConDetalles,
-} from '@/components/formulacion/FormulacionClient';
+'use client';
 
-export default async function FormulacionPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ editar?: string; tipo?: string }>;
-}) {
-  const params = await searchParams;
-  const supabase = await createClient();
+import { Suspense } from 'react';
+import { useSearchParams } from 'next/navigation';
+import type { TipoFormulacion } from '@/types/database';
+import { usePerfumArtData } from '@/components/providers/PerfumArtDataProvider';
+import { FormulacionClient } from '@/components/formulacion/FormulacionClient';
+import AppSectionLoading from '@/app/(app)/loading';
 
-  const [
-    { data: familias },
-    { data: materiasPrimas },
-    { data: formulas },
-    { data: detalles },
-  ] = await Promise.all([
-    supabase.from('familias_olfativas').select('*').order('nombre', { ascending: true }),
-    supabase.from('materias_primas').select('*').order('nombre', { ascending: true }),
-    supabase.from('formulas').select('*').order('id', { ascending: false }),
-    supabase.from('formula_detalle').select('*'),
-  ]);
+function FormulacionContent() {
+  const searchParams = useSearchParams();
+  const { familiasOlfativas, materiasPrimas, formulas } = usePerfumArtData();
 
-  const detallesPorFormula = new Map<number, FormulaDetalle[]>();
-  for (const d of (detalles ?? []) as FormulaDetalle[]) {
-    const arr = detallesPorFormula.get(d.id_formula) ?? [];
-    arr.push(d);
-    detallesPorFormula.set(d.id_formula, arr);
-  }
+  const editarParam = searchParams.get('editar');
+  const tipoParam = searchParams.get('tipo');
 
-  const formulasConDetalles: FormulaConDetalles[] = ((formulas ?? []) as Formula[]).map(
-    (f) => ({
-      ...f,
-      detalles: detallesPorFormula.get(f.id) ?? [],
-    })
-  );
-
-  const idEditarNum = params.editar ? Number(params.editar) : NaN;
+  const idEditarNum = editarParam ? Number(editarParam) : NaN;
   const formulaEditarInicial = Number.isInteger(idEditarNum)
-    ? formulasConDetalles.find((f) => f.id === idEditarNum) ?? null
+    ? formulas.find((f) => f.id === idEditarNum) ?? null
     : null;
 
   const tipoInicial: TipoFormulacion =
-    params.tipo?.toUpperCase() === 'ACORDE' ? 'ACORDE' : 'PERFUME';
+    tipoParam?.toUpperCase() === 'ACORDE' ? 'ACORDE' : 'PERFUME';
 
   return (
     <FormulacionClient
-      familias={(familias ?? []) as FamiliaOlfativa[]}
-      materiasPrimas={(materiasPrimas ?? []) as MateriaPrima[]}
-      formulasGuardadas={formulasConDetalles}
+      key={`${formulaEditarInicial?.id ?? 'new'}-${tipoInicial}`}
+      familias={familiasOlfativas}
+      materiasPrimas={materiasPrimas}
+      formulasGuardadas={formulas}
       tipoInicial={tipoInicial}
       formulaEditarInicial={formulaEditarInicial}
     />
+  );
+}
+
+export default function FormulacionPage() {
+  return (
+    <Suspense fallback={<AppSectionLoading />}>
+      <FormulacionContent />
+    </Suspense>
   );
 }

@@ -28,6 +28,7 @@ import {
   obtenerCategoriaConcentracion,
 } from '@/types/database';
 import { producirLote } from '@/app/(app)/calculadora/actions';
+import { usePerfumArtData } from '@/components/providers/PerfumArtDataProvider';
 import {
   VerificacionStockModal,
   type ItemVerificacionStock,
@@ -59,6 +60,7 @@ export function CalculadoraClient({
   idInicial,
 }: CalculadoraClientProps) {
   const router = useRouter();
+  const { refreshData } = usePerfumArtData();
 
   const mapaMP = useMemo(() => {
     const map = new Map<number, MateriaPrima>();
@@ -267,12 +269,12 @@ export function CalculadoraClient({
     }
 
     setModalConfirmarAbierto(false);
+    await refreshData();
     if (res.idLote) {
       router.push(`/lotes/${res.idLote}`);
     } else {
       router.push('/lotes');
     }
-    router.refresh();
   };
 
   const renderBloqueEstrato = (

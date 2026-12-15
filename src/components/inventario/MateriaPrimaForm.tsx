@@ -14,9 +14,10 @@ import {
   actualizarMateriaPrima,
   crearMateriaPrima,
 } from '@/app/(app)/inventario/actions';
+import { usePerfumArtData } from '@/components/providers/PerfumArtDataProvider';
 
 interface MateriaPrimaFormProps {
-  tipos: TipoMateriaPrima[];
+  tipos?: TipoMateriaPrima[];
   materiaInicial?: MateriaPrima;
 }
 
@@ -26,8 +27,10 @@ const ESTRATOS: { id: EstratoPiramide; titulo: string; subtitulo: string }[] = [
   { id: 'FONDO', titulo: 'Fondo', subtitulo: 'Notas base · Fijación' },
 ];
 
-export function MateriaPrimaForm({ tipos, materiaInicial }: MateriaPrimaFormProps) {
+export function MateriaPrimaForm({ tipos: tiposProp, materiaInicial }: MateriaPrimaFormProps = {}) {
   const router = useRouter();
+  const { tiposMateriaPrima, refreshData } = usePerfumArtData();
+  const tipos = tiposProp ?? tiposMateriaPrima;
   const nombreInputRef = useRef<HTMLInputElement>(null);
   const esEdicion = Boolean(materiaInicial);
 
@@ -134,9 +137,10 @@ export function MateriaPrimaForm({ tipos, materiaInicial }: MateriaPrimaFormProp
       setTipoSolvente(TIPOS_SOLVENTE_BASE[0].nombre);
       setEstrato('SALIDA');
       nombreInputRef.current?.focus();
+      void refreshData();
     } else {
+      await refreshData();
       router.push('/inventario');
-      router.refresh();
     }
   };
 

@@ -2,7 +2,6 @@
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import {
   ChevronDown,
   ChevronUp,
@@ -29,6 +28,7 @@ import {
   actualizarFormula,
   crearFormula,
 } from '@/app/(app)/formulacion/actions';
+import { usePerfumArtData } from '@/components/providers/PerfumArtDataProvider';
 
 export interface FormulaConDetalles extends Formula {
   detalles: FormulaDetalle[];
@@ -81,7 +81,7 @@ export function FormulacionClient({
   tipoInicial,
   formulaEditarInicial,
 }: FormulacionClientProps) {
-  const router = useRouter();
+  const { refreshData } = usePerfumArtData();
 
   const mapaMP = useMemo(() => {
     const map = new Map<number, MateriaPrima>();
@@ -401,7 +401,7 @@ export function FormulacionClient({
         : `✓ ${etiqueta} "${capitalizarNombre(nombre)}" guardado con éxito`
     );
     resetearFormulario();
-    router.refresh();
+    void refreshData();
   };
 
   return (

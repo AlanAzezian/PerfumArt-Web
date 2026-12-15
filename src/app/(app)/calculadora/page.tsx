@@ -1,47 +1,32 @@
-import { createClient } from '@/lib/supabase/server';
-import type { Formula, FormulaDetalle, MateriaPrima } from '@/types/database';
-import {
-  CalculadoraClient,
-  type FormulaCalculadora,
-} from '@/components/calculadora/CalculadoraClient';
+'use client';
 
-export default async function CalculadoraPage({
-  searchParams,
-}: {
-  searchParams: Promise<{ formula?: string }>;
-}) {
-  const params = await searchParams;
-  const supabase = await createClient();
+import { Suspense } from 'react';
+import { useSearchParams } from 'next/navigation';
+import { usePerfumArtData } from '@/components/providers/PerfumArtDataProvider';
+import { CalculadoraClient } from '@/components/calculadora/CalculadoraClient';
+import AppSectionLoading from '@/app/(app)/loading';
 
-  const [{ data: formulas }, { data: detalles }, { data: materiasPrimas }] =
-    await Promise.all([
-      supabase.from('formulas').select('*').order('id', { ascending: false }),
-      supabase.from('formula_detalle').select('*'),
-      supabase.from('materias_primas').select('*').order('nombre', { ascending: true }),
-    ]);
+function CalculadoraContent() {
+  const searchParams = useSearchParams();
+  const { formulas, materiasPrimas } = usePerfumArtData();
 
-  const detallesPorFormula = new Map<number, FormulaDetalle[]>();
-  for (const d of (detalles ?? []) as FormulaDetalle[]) {
-    const arr = detallesPorFormula.get(d.id_formula) ?? [];
-    arr.push(d);
-    detallesPorFormula.set(d.id_formula, arr);
-  }
-
-  const formulasCompletas: FormulaCalculadora[] = ((formulas ?? []) as Formula[]).map(
-    (f) => ({
-      ...f,
-      detalles: detallesPorFormula.get(f.id) ?? [],
-    })
-  );
-
-  const idNum = params.formula ? Number(params.formula) : NaN;
+  const formulaParam = searchParams.get('formula');
+  const idNum = formulaParam ? Number(formulaParam) : NaN;
   const idInicial = Number.isInteger(idNum) ? idNum : null;
 
   return (
     <CalculadoraClient
-      formulas={formulasCompletas}
-      materiasPrimas={(materiasPrimas ?? []) as MateriaPrima[]}
+      formulas={formulas}
+      materiasPrimas={materiasPrimas}
       idInicial={idInicial}
     />
+  );
+}
+
+export default function CalculadoraPage() {
+  return (
+    <Suspense fallback={<AppSectionLoading />}>
+      <CalculadoraContent />
+    </Suspense>
   );
 }

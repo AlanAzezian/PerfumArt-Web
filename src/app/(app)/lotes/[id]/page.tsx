@@ -1,60 +1,50 @@
-import { notFound } from 'next/navigation';
-import { createClient } from '@/lib/supabase/server';
-import type { FormulaDetalle, LoteProduccion, MateriaPrima } from '@/types/database';
+'use client';
+
+import Link from 'next/link';
+import { useParams } from 'next/navigation';
+import { ArrowLeft } from 'lucide-react';
+import { usePerfumArtData } from '@/components/providers/PerfumArtDataProvider';
 import { DetalleLoteClient } from '@/components/lotes/DetalleLoteClient';
 
-export default async function DetalleLotePage({
-  params,
-}: {
-  params: Promise<{ id: string }>;
-}) {
-  const { id } = await params;
-  const numericId = Number(id);
-  if (!Number.isInteger(numericId) || numericId <= 0) {
-    notFound();
-  }
+export default function DetalleLotePage() {
+  const params = useParams<{ id: string }>();
+  const { lotes, formulas, materiasPrimas } = usePerfumArtData();
 
-  const supabase = await createClient();
-  const { data: lote } = await supabase
-    .from('lotes_produccion')
-    .select(
-      `
-      *,
-      formula:formulas (
-        id,
-        nombre,
-        tipo,
-        pct_notas_salida,
-        pct_notas_corazon,
-        pct_notas_fondo,
-        concentracion_final
-      ),
-      solvente:materias_primas!lotes_produccion_id_solvente_fkey (
-        id,
-        nombre
-      )
-    `
-    )
-    .eq('id', numericId)
-    .maybeSingle();
+  const numericId = Number(params?.id);
+  const lote =
+    Number.isInteger(numericId) && numericId > 0
+      ? lotes.find((item) => item.id === numericId)
+      : undefined;
 
   if (!lote) {
-    notFound();
+    return (
+      <div className="pa-card mx-auto max-w-xl space-y-4 p-6 text-center">
+        <h1 className="font-serif text-2xl font-bold text-pa-text">
+          Lote no encontrado
+        </h1>
+        <p className="text-sm text-pa-text-2">
+          El lote solicitado no existe en tu historial de producción.
+        </p>
+        <Link
+          href="/lotes"
+          className="pa-btn-primary inline-flex items-center gap-2 px-5 py-2.5 text-sm"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          Volver a Lotes
+        </Link>
+      </div>
+    );
   }
 
-  const [{ data: detalles }, { data: materiasPrimas }] = await Promise.all([
-    supabase
-      .from('formula_detalle')
-      .select('*')
-      .eq('id_formula', lote.id_formula),
-    supabase.from('materias_primas').select('*'),
-  ]);
+  const detallesFormula =
+    formulas.find((f) => f.id === lote.id_formula)?.detalles ?? [];
 
   return (
     <DetalleLoteClient
-      lote={lote as unknown as LoteProduccion}
-      detallesFormula={(detalles ?? []) as FormulaDetalle[]}
-      materiasPrimas={(materiasPrimas ?? []) as MateriaPrima[]}
+      key={lote.id}
+      lote={lote}
+      detallesFormula={detallesFormula}
+      materiasPrimas={materiasPrimas}
     />
   );
 }

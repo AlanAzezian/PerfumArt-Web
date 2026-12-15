@@ -2,7 +2,6 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import {
   ArrowLeft,
   CheckCircle2,
@@ -26,6 +25,7 @@ import {
   obtenerCategoriaConcentracion,
 } from '@/types/database';
 import { certificarAvanceLote } from '@/app/(app)/lotes/actions';
+import { usePerfumArtData } from '@/components/providers/PerfumArtDataProvider';
 
 interface DetalleLoteClientProps {
   lote: LoteProduccion;
@@ -46,7 +46,7 @@ export function DetalleLoteClient({
   detallesFormula,
   materiasPrimas,
 }: DetalleLoteClientProps) {
-  const router = useRouter();
+  const { refreshData } = usePerfumArtData();
   const [estadoActual, setEstadoActual] = useState<EstadoLote>(lote.estado);
   const [modalAvanzarAbierto, setModalAvanzarAbierto] = useState(false);
   const [avanzando, setAvanzando] = useState(false);
@@ -154,7 +154,7 @@ export function DetalleLoteClient({
           ? '✓ Lote marcado como EMBOTELLADO'
           : '✓ Lote marcado como LISTO PARA EMBOTELLAR'
     );
-    router.refresh();
+    void refreshData();
   };
 
   const renderBloqueEstrato = (

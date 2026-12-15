@@ -2,7 +2,6 @@
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import {
   AlertTriangle,
   Check,
@@ -22,16 +21,18 @@ import {
   eliminarMateriaPrima,
   reponerStock,
 } from '@/app/(app)/inventario/actions';
+import { usePerfumArtData } from '@/components/providers/PerfumArtDataProvider';
 import { MateriaPrimaCard } from './MateriaPrimaCard';
 import { ReponerStockModal } from './ReponerStockModal';
 import { EliminarMateriaPrimaModal } from './EliminarMateriaPrimaModal';
 
 interface InventarioClientProps {
-  materiasIniciales: MateriaPrima[];
+  materiasIniciales?: MateriaPrima[];
 }
 
-export function InventarioClient({ materiasIniciales }: InventarioClientProps) {
-  const router = useRouter();
+export function InventarioClient({ materiasIniciales: materiasProp }: InventarioClientProps = {}) {
+  const { materiasPrimas, refreshData } = usePerfumArtData();
+  const materiasIniciales = materiasProp ?? materiasPrimas;
   const [busqueda, setBusqueda] = useState('');
   const [categoriaActual, setCategoriaActual] = useState<string>('Todos');
   const [soloCriticos, setSoloCriticos] = useState(false);
@@ -108,7 +109,7 @@ export function InventarioClient({ materiasIniciales }: InventarioClientProps) {
     const res = await actualizarUmbralStock(mp.id, nuevoUmbral);
     if (res.ok) {
       mostrarToast('ok', `✓ Umbral mínimo de ${mp.nombre} actualizado a ${nuevoUmbral.toFixed(1)} g`);
-      router.refresh();
+      void refreshData();
     } else {
       mostrarToast('error', res.error ?? 'Error al actualizar umbral');
     }
@@ -118,7 +119,7 @@ export function InventarioClient({ materiasIniciales }: InventarioClientProps) {
     const res = await reponerStock(id, cantidad);
     if (res.ok) {
       mostrarToast('ok', `✓ Stock actualizado: +${cantidad.toFixed(1)} g`);
-      router.refresh();
+      void refreshData();
       return null;
     }
     return res.error ?? 'Error al reponer stock';
@@ -129,7 +130,7 @@ export function InventarioClient({ materiasIniciales }: InventarioClientProps) {
     const res = await eliminarMateriaPrima(id);
     if (res.ok) {
       mostrarToast('ok', `✓ ${nombre} retirada del boticario`);
-      router.refresh();
+      void refreshData();
       return null;
     }
     return res.error ?? 'Error al eliminar';

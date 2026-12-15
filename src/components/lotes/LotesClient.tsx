@@ -18,9 +18,10 @@ import {
   normalizarTexto,
   obtenerCategoriaConcentracion,
 } from '@/types/database';
+import { usePerfumArtData } from '@/components/providers/PerfumArtDataProvider';
 
 interface LotesClientProps {
-  lotes: LoteProduccion[];
+  lotes?: LoteProduccion[];
 }
 
 type FiltroEstado = 'TODOS' | EstadoLote;
@@ -41,7 +42,9 @@ function formatearFechaCorta(iso: string): string {
   return `${dd}/${mm}/${yy}`;
 }
 
-export function LotesClient({ lotes }: LotesClientProps) {
+export function LotesClient({ lotes: lotesProp }: LotesClientProps = {}) {
+  const { lotes: lotesCache } = usePerfumArtData();
+  const lotes = lotesProp ?? lotesCache;
   const [busqueda, setBusqueda] = useState('');
   const [filtroEstado, setFiltroEstado] = useState<FiltroEstado>('TODOS');
 
