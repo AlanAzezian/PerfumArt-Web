@@ -1,5 +1,6 @@
 import {
   Anchor,
+  Atom,
   Beaker,
   Droplets,
   Flame,
@@ -23,6 +24,7 @@ export function TipoInsumoIcon({
   if (t.includes('absoluto')) return <Flower2 className={className} />;
   if (t.includes('resinoide')) return <Flame className={className} />;
   if (t.includes('extracto') || t.includes('co2')) return <Wind className={className} />;
+  if (t.includes('sintetico') || t.includes('quimico')) return <Atom className={className} />;
   if (t.includes('solvente') || t.includes('alcohol')) return <Beaker className={className} />;
   if (t.includes('fijador')) return <Anchor className={className} />;
   if (t.includes('antioxidante')) return <ShieldCheck className={className} />;

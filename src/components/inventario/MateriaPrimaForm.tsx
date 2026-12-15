@@ -80,7 +80,9 @@ export function MateriaPrimaForm({ tipos, materiaInicial }: MateriaPrimaFormProp
     tipoNorm.includes('resinoide') ||
     tipoNorm.includes('extracto') ||
     tipoNorm.includes('fijador') ||
-    tipoNorm.includes('acorde');
+    tipoNorm.includes('acorde') ||
+    tipoNorm.includes('sintetico') ||
+    tipoNorm.includes('quimico');
 
   const esSolvente = tipoNorm.includes('solvente') || tipoNorm.includes('alcohol');
 
@@ -129,6 +131,7 @@ export function MateriaPrimaForm({ tipos, materiaInicial }: MateriaPrimaFormProp
       setStockStr('');
       setStockMinStr('');
       setPurezaStr('100');
+      setTipoSolvente(TIPOS_SOLVENTE_BASE[0].nombre);
       setEstrato('SALIDA');
       nombreInputRef.current?.focus();
     } else {
@@ -361,7 +364,13 @@ export function MateriaPrimaForm({ tipos, materiaInicial }: MateriaPrimaFormProp
                 max="100"
                 step="0.1"
                 value={purezaStr}
-                onChange={(e) => setPurezaStr(e.target.value)}
+                onChange={(e) => {
+                  const nuevoValor = e.target.value;
+                  setPurezaStr(nuevoValor);
+                  if (Number.parseFloat(nuevoValor) === 100) {
+                    setTipoSolvente(TIPOS_SOLVENTE_BASE[0].nombre);
+                  }
+                }}
                 placeholder="100"
                 className="pa-input w-full px-4 py-3 text-sm font-semibold"
               />

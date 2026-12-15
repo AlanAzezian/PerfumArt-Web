@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { Eye, EyeOff, Lock, Mail, Sparkles } from 'lucide-react';
+import { ArrowLeft, Eye, EyeOff, Lock, Mail, Sparkles } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { useAccessibility } from '@/components/providers/AccessibilityProvider';
 import { AccessibilityModal } from '@/components/accessibility/AccessibilityModal';
@@ -11,7 +11,7 @@ export default function LoginPage() {
   const router = useRouter();
   const { abrirModalAccesibilidad } = useAccessibility();
 
-  const [modo, setModo] = useState<'login' | 'register'>('login');
+  const [modo, setModo] = useState<'login' | 'register' | 'recovery'>('login');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [verPassword, setVerPassword] = useState(false);
@@ -25,6 +25,38 @@ export default function LoginPage() {
     setMensajeOk(null);
 
     const emailLimpio = email.trim();
+    if (modo === 'recovery') {
+      if (!emailLimpio) {
+        setError('Ingresá tu correo electrónico para recibir el enlace de recuperación.');
+        return;
+      }
+
+      setCargando(true);
+      try {
+        const supabase = createClient();
+        const { error: resetError } = await supabase.auth.resetPasswordForEmail(
+          emailLimpio,
+          {
+            redirectTo: `${window.location.origin}/auth/callback?next=/actualizar-clave`,
+          }
+        );
+
+        if (resetError) {
+          setError(resetError.message);
+          return;
+        }
+
+        setMensajeOk(
+          'Te enviamos un enlace para restablecer tu contraseña. Revisá tu bandeja de entrada (y la carpeta de spam).'
+        );
+      } catch {
+        setError('No se pudo conectar con el servidor de autenticación.');
+      } finally {
+        setCargando(false);
+      }
+      return;
+    }
+
     if (!emailLimpio || !password) {
       setError('Completá tu email y contraseña para continuar.');
       return;
@@ -118,37 +150,61 @@ export default function LoginPage() {
 
         {/* Tarjeta de acceso */}
         <div className="pa-card p-6 sm:p-8 shadow-xl">
-          {/* Selector Login / Registro */}
-          <div className="mb-6 grid grid-cols-2 gap-2 rounded-2xl border border-pa-border bg-pa-surface-2 p-1">
-            <button
-              type="button"
-              onClick={() => {
-                setModo('login');
-                setError(null);
-              }}
-              className={`rounded-xl py-2.5 text-sm font-semibold transition ${
-                modo === 'login'
-                  ? 'bg-pa-gold-container text-pa-gold-light'
-                  : 'text-pa-text-2 hover:text-pa-text'
-              }`}
-            >
-              Iniciar sesión
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setModo('register');
-                setError(null);
-              }}
-              className={`rounded-xl py-2.5 text-sm font-semibold transition ${
-                modo === 'register'
-                  ? 'bg-pa-gold-container text-pa-gold-light'
-                  : 'text-pa-text-2 hover:text-pa-text'
-              }`}
-            >
-              Crear cuenta
-            </button>
-          </div>
+          {modo === 'recovery' ? (
+            <div className="mb-6">
+              <button
+                type="button"
+                onClick={() => {
+                  setModo('login');
+                  setError(null);
+                  setMensajeOk(null);
+                }}
+                className="mb-3 inline-flex items-center gap-1.5 text-xs font-semibold text-pa-gold transition hover:underline"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                Volver a iniciar sesión
+              </button>
+              <h2 className="font-serif text-2xl font-bold text-pa-text">
+                Recuperar contraseña
+              </h2>
+              <p className="mt-1 text-xs leading-relaxed text-pa-text-2">
+                Ingresá tu correo electrónico y te enviaremos un enlace seguro para definir una
+                nueva contraseña.
+              </p>
+            </div>
+          ) : (
+            /* Selector Login / Registro */
+            <div className="mb-6 grid grid-cols-2 gap-2 rounded-2xl border border-pa-border bg-pa-surface-2 p-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setModo('login');
+                  setError(null);
+                }}
+                className={`rounded-xl py-2.5 text-sm font-semibold transition ${
+                  modo === 'login'
+                    ? 'bg-pa-gold-container text-pa-gold-light'
+                    : 'text-pa-text-2 hover:text-pa-text'
+                }`}
+              >
+                Iniciar sesión
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setModo('register');
+                  setError(null);
+                }}
+                className={`rounded-xl py-2.5 text-sm font-semibold transition ${
+                  modo === 'register'
+                    ? 'bg-pa-gold-container text-pa-gold-light'
+                    : 'text-pa-text-2 hover:text-pa-text'
+                }`}
+              >
+                Crear cuenta
+              </button>
+            </div>
+          )}
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
@@ -173,36 +229,53 @@ export default function LoginPage() {
               </div>
             </div>
 
-            <div>
-              <label
-                htmlFor="password"
-                className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-pa-text-2"
-              >
-                Contraseña
-              </label>
-              <div className="relative">
-                <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-pa-gold-muted" />
-                <input
-                  id="password"
-                  type={verPassword ? 'text' : 'password'}
-                  autoComplete={modo === 'login' ? 'current-password' : 'new-password'}
-                  required
-                  minLength={6}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="••••••••"
-                  className="pa-input w-full py-3 pl-10 pr-11 text-sm"
-                />
-                <button
-                  type="button"
-                  onClick={() => setVerPassword((v) => !v)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-pa-text-2 hover:text-pa-gold"
-                  aria-label={verPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
-                >
-                  {verPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                </button>
+            {modo !== 'recovery' && (
+              <div>
+                <div className="mb-1.5 flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="password"
+                    className="block text-xs font-semibold uppercase tracking-wider text-pa-text-2"
+                  >
+                    Contraseña
+                  </label>
+                  {modo === 'login' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setModo('recovery');
+                        setError(null);
+                        setMensajeOk(null);
+                      }}
+                      className="text-xs font-semibold text-pa-gold transition hover:underline"
+                    >
+                      ¿Olvidaste tu contraseña?
+                    </button>
+                  )}
+                </div>
+                <div className="relative">
+                  <Lock className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-pa-gold-muted" />
+                  <input
+                    id="password"
+                    type={verPassword ? 'text' : 'password'}
+                    autoComplete={modo === 'login' ? 'current-password' : 'new-password'}
+                    required
+                    minLength={6}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    placeholder="••••••••"
+                    className="pa-input w-full py-3 pl-10 pr-11 text-sm"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setVerPassword((v) => !v)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-pa-text-2 hover:text-pa-gold"
+                    aria-label={verPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                  >
+                    {verPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
               </div>
-            </div>
+            )}
 
             {error && (
               <div
@@ -228,10 +301,14 @@ export default function LoginPage() {
               className="pa-btn-primary mt-2 w-full py-3.5 text-sm"
             >
               {cargando
-                ? 'Conectando con el laboratorio...'
-                : modo === 'login'
-                  ? 'Ingresar al Laboratorio'
-                  : 'Crear Cuenta de Perfumista'}
+                ? modo === 'recovery'
+                  ? 'Enviando enlace...'
+                  : 'Conectando con el laboratorio...'
+                : modo === 'recovery'
+                  ? 'Enviar enlace de recuperación'
+                  : modo === 'login'
+                    ? 'Ingresar al Laboratorio'
+                    : 'Crear Cuenta de Perfumista'}
             </button>
           </form>
 

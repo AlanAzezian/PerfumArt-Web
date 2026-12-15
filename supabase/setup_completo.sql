@@ -183,6 +183,7 @@ INSERT INTO public.tipos_materia_prima (nombre) VALUES
     ('Absoluto'),
     ('Resinoide'),
     ('Extracto CO2'),
+    ('Sintético / Químico'),
     ('Solvente'),
     ('Fijador'),
     ('Antioxidante'),

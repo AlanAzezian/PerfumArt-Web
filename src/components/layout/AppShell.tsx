@@ -7,6 +7,7 @@ import {
   Calculator,
   Eye,
   FlaskConical,
+  KeyRound,
   Layers,
   LogOut,
   Package,
@@ -143,14 +144,23 @@ export function AppShell({ userEmail, children }: AppShellProps) {
                   </p>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={handleLogout}
-                className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl border border-pa-border bg-pa-surface py-2 text-xs font-semibold text-pa-text-2 transition hover:border-pa-danger-stroke hover:text-pa-danger-text"
-              >
-                <LogOut className="h-3.5 w-3.5" />
-                Cerrar sesión
-              </button>
+              <div className="mt-3 space-y-1.5">
+                <Link
+                  href="/actualizar-clave"
+                  className="flex w-full items-center justify-center gap-2 rounded-xl border border-pa-border bg-pa-surface py-2 text-xs font-semibold text-pa-text-2 transition hover:border-pa-gold-muted hover:text-pa-gold"
+                >
+                  <KeyRound className="h-3.5 w-3.5" />
+                  Cambiar contraseña
+                </Link>
+                <button
+                  type="button"
+                  onClick={handleLogout}
+                  className="flex w-full items-center justify-center gap-2 rounded-xl border border-pa-border bg-pa-surface py-2 text-xs font-semibold text-pa-text-2 transition hover:border-pa-danger-stroke hover:text-pa-danger-text"
+                >
+                  <LogOut className="h-3.5 w-3.5" />
+                  Cerrar sesión
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -187,6 +197,14 @@ export function AppShell({ userEmail, children }: AppShellProps) {
             >
               <Eye className="h-4 w-4" />
             </button>
+            <Link
+              href="/actualizar-clave"
+              className="rounded-xl border border-pa-border bg-pa-surface p-2 text-pa-text-2 transition hover:border-pa-gold-muted hover:text-pa-gold"
+              title="Cambiar contraseña"
+              aria-label="Cambiar contraseña"
+            >
+              <KeyRound className="h-4 w-4" />
+            </Link>
             <button
               type="button"
               onClick={handleLogout}

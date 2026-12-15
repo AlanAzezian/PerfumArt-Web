@@ -118,6 +118,19 @@ export const DENSIDAD_ESENCIA = 0.872;
 export const DENSIDAD_ALCOHOL = 0.810;
 export const DENSIDAD_SOLVENTE_SIN_ALCOHOL = 0.940;
 
+export const TIPOS_MATERIA_PRIMA_BASE = [
+  'Aceite Esencial',
+  'Absoluto',
+  'Resinoide',
+  'Extracto CO2',
+  'Sintético / Químico',
+  'Solvente',
+  'Fijador',
+  'Antioxidante',
+  'Envase',
+  'Acorde',
+] as const;
+
 export const CATEGORIAS_FILTRO_INVENTARIO = [
   'Todos',
   'Cítricos',
@@ -133,6 +146,7 @@ export const CATEGORIAS_FILTRO_INVENTARIO = [
   'Resinas',
   'Bálsamos',
   'Ámbares',
+  'Sintéticos',
   'Solventes',
   'Antioxidantes',
 ] as const;
@@ -154,6 +168,7 @@ export const FAMILIAS_OLFATIVAS_BASE = [
 ] as const;
 
 export const TIPOS_SOLVENTE_BASE = [
+  { codigo: 'PU', nombre: 'Puro (Sin solvente)', descripcion: 'Material 100% puro sin dilución' },
   { codigo: 'AL', nombre: 'Alcohol de Cereal 96°', descripcion: 'Vehículo base' },
   { codigo: 'TC', nombre: 'TEC (Triethyl Citrate)', descripcion: 'Fijador / solvente' },
   { codigo: 'DP', nombre: 'DPG (Dipropylene Glycol)', descripcion: 'Diluyente neutro' },
