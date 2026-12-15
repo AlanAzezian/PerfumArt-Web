@@ -1,6 +1,7 @@
 'use client';
 
-import { FlaskConical, X } from 'lucide-react';
+import { useEffect } from 'react';
+import { ArrowRight, Check, FlaskConical, X } from 'lucide-react';
 
 interface ConfirmarLoteModalProps {
   abierto: boolean;
@@ -16,9 +17,11 @@ interface ConfirmarLoteModalProps {
   mlSolvente: number;
   volumenTotal: number;
   guardando: boolean;
+  creadoExitosamente: boolean;
   error: string | null;
   onClose: () => void;
   onConfirm: () => void;
+  onVerLotes: () => void;
 }
 
 export function ConfirmarLoteModal({
@@ -35,10 +38,23 @@ export function ConfirmarLoteModal({
   mlSolvente,
   volumenTotal,
   guardando,
+  creadoExitosamente,
   error,
   onClose,
   onConfirm,
+  onVerLotes,
 }: ConfirmarLoteModalProps) {
+  useEffect(() => {
+    if (!abierto || guardando) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [abierto, guardando, onClose]);
+
   if (!abierto) return null;
 
   const pesoNetoTotal = gramosEsencia + gramosSolvente;
@@ -46,127 +62,203 @@ export function ConfirmarLoteModal({
     pesoNetoTotal > 0 ? (gramosEsencia / pesoNetoTotal) * 100 : 100;
   const pctPesoSolvente = 100 - pctPesoEsencia;
 
+  const resumenProduccion = esAcorde
+    ? `${unidades} lote(s) de ${volumenUnidad.toFixed(0)} g · ${volumenTotal.toFixed(0)} g totales (Acorde puro 100%)`
+    : `${unidades} unidad(es) de ${volumenUnidad.toFixed(0)} ml (${categoriaCodigo}) · ${volumenTotal.toFixed(0)} ml totales`;
+
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-xs"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs"
       role="dialog"
       aria-modal="true"
       aria-labelledby="titulo-confirmar-lote"
-      onClick={onClose}
+      onClick={() => {
+        if (!guardando) onClose();
+      }}
     >
       <div
-        className="w-full max-w-md rounded-3xl border border-pa-gold-muted bg-pa-dialog p-6 shadow-2xl"
+        className={`w-full max-w-md rounded-2xl p-6 shadow-2xl transition-all ${
+          creadoExitosamente
+            ? 'border border-[#3A2D54] bg-[#1B1429]'
+            : 'border border-pa-gold-muted bg-pa-dialog'
+        }`}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-pa-gold-container text-pa-gold">
-              <FlaskConical className="h-5 w-5" />
-            </div>
-            <div>
-              <p className="pa-overline">ORDEN DE PRODUCCIÓN · {codigoLote}</p>
-              <h2
-                id="titulo-confirmar-lote"
-                className="font-serif text-2xl font-bold text-pa-text"
-              >
-                Confirmar Lote
-              </h2>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-xl p-2 text-pa-text-2 hover:bg-pa-surface-2 hover:text-pa-text"
-            aria-label="Cerrar"
-          >
-            <X className="h-5 w-5" />
-          </button>
-        </div>
+        {creadoExitosamente ? (
+          /* Estado de éxito Dark Luxury */
+          <div className="relative text-center">
+            <button
+              type="button"
+              onClick={onClose}
+              className="absolute right-0 top-0 flex h-9 w-9 items-center justify-center rounded-full bg-[#2B2140] text-[#A99EB8] transition hover:bg-[#362A4F] hover:text-white"
+              aria-label="Cerrar"
+            >
+              <X className="h-4 w-4" />
+            </button>
 
-        <div className="mt-4 rounded-2xl border border-pa-border bg-pa-surface p-4 text-center">
-          <p className="text-sm font-bold uppercase tracking-wider text-pa-gold-light">
-            «{nombreFormula}»
-          </p>
-          <p className="mt-1 text-xs text-pa-text-2">
-            {esAcorde
-              ? `${unidades} lote(s) de ${volumenUnidad.toFixed(0)} g (Acorde puro 100%)`
-              : `${unidades} unidad(es) de ${volumenUnidad.toFixed(0)} ml (${categoriaCodigo})`}
-          </p>
-        </div>
-
-        <div className="mt-4 space-y-2.5 text-xs">
-          <div className="flex items-center justify-between rounded-xl bg-pa-surface-2 px-3.5 py-2.5">
-            <div>
-              <p className="font-semibold text-pa-text">
-                {esAcorde ? 'Concentrado de Acorde' : 'Esencia / Concentrado'}
-              </p>
-              <p className="text-[11px] text-pa-hint">
-                {pctPesoEsencia.toFixed(1)} % p/p
-              </p>
+            <div className="mx-auto mt-2 flex h-16 w-16 items-center justify-center rounded-full border border-[#6B5A2E] bg-[#352C1B] text-[#E5C158] shadow-inner">
+              <Check className="h-8 w-8 stroke-[2.5]" />
             </div>
-            <strong className="text-sm text-pa-gold-light">
-              {gramosEsencia.toFixed(2)} g
-            </strong>
-          </div>
 
-          <div className="flex items-center justify-between rounded-xl bg-pa-surface-2 px-3.5 py-2.5">
-            <div className="min-w-0 pr-2">
-              <p className="truncate font-semibold text-pa-text">{nombreSolvente}</p>
-              <p className="text-[11px] text-pa-hint">
-                {esAcorde
-                  ? 'No aplica'
-                  : `${mlSolvente.toFixed(1)} ml (${pctPesoSolvente.toFixed(1)}%)`}
-              </p>
-            </div>
-            <strong className="shrink-0 text-sm text-pa-text">
-              {esAcorde ? '0.00 g' : `${gramosSolvente.toFixed(2)} g`}
-            </strong>
-          </div>
+            <p className="mt-5 text-[11px] font-bold uppercase tracking-[0.16em] text-[#D4AF37]">
+              PRODUCCIÓN REGISTRADA
+            </p>
+            <h2
+              id="titulo-confirmar-lote"
+              className="mt-1 font-serif text-3xl font-bold tracking-tight text-[#F5F0FA]"
+            >
+              ¡Lote creado con éxito!
+            </h2>
 
-          <div className="flex items-center justify-between rounded-xl border border-pa-gold-muted/50 bg-pa-gold-container/50 px-3.5 py-3">
-            <span className="font-bold uppercase tracking-wider text-pa-text">
-              Peso neto total
-            </span>
-            <span className="text-right">
-              <strong className="text-base text-pa-gold-light">
-                {pesoNetoTotal.toFixed(2)} g
-              </strong>{' '}
-              <span className="text-pa-text-2">
-                {esAcorde ? '/ Producción' : `/ ${volumenTotal.toFixed(0)} ml`}
+            {/* Badge de código y resumen de producción */}
+            <div className="mt-5 rounded-xl border border-[#362850] bg-[#221933] p-4">
+              <span className="inline-flex items-center rounded-full border border-[#6B5A2E] bg-[#352C1B]/90 px-3 py-1 text-xs font-bold tracking-wider text-[#E5C158] tabular-nums">
+                {codigoLote}
               </span>
-            </span>
-          </div>
-        </div>
+              <p className="mt-2.5 text-sm font-bold text-white">
+                «{nombreFormula}»
+              </p>
+              <p className="mt-1 text-xs text-[#C4B8D9]">{resumenProduccion}</p>
+            </div>
 
-        <p className="mt-3 text-[11px] leading-relaxed text-pa-hint">
-          Al confirmar se registrará el lote en estado <strong>MACERACION</strong> y se
-          descontarán atómicamente los gramos de cada materia prima del inventario.
-        </p>
+            <p className="mt-4 text-xs font-medium text-[#A99EB8]">
+              Stock descontado del boticario · Maceración iniciada
+            </p>
 
-        {error && (
-          <div className="mt-3 rounded-xl border border-pa-danger-stroke bg-pa-danger-bg px-3.5 py-2.5 text-xs font-medium text-pa-danger-text">
-            {error}
+            {/* Acciones */}
+            <div className="mt-6 space-y-2.5">
+              <button
+                type="button"
+                onClick={onVerLotes}
+                className="flex h-[50px] w-full items-center justify-center gap-2 rounded-xl bg-[#D4AF37] px-5 text-sm font-bold text-[#120C1C] shadow-lg transition hover:brightness-105"
+              >
+                Ver en Lotes y Maceración
+                <ArrowRight className="h-4 w-4" />
+              </button>
+              <button
+                type="button"
+                onClick={onClose}
+                className="flex h-[46px] w-full items-center justify-center rounded-xl border border-[#3A2D54] bg-transparent px-5 text-xs font-semibold text-[#C4B8D9] transition hover:bg-[#2B2140]/60 hover:text-white"
+              >
+                Seguir en la Calculadora
+              </button>
+            </div>
           </div>
+        ) : (
+          /* Estado de confirmación previa */
+          <>
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-pa-gold-container text-pa-gold">
+                  <FlaskConical className="h-5 w-5" />
+                </div>
+                <div>
+                  <p className="pa-overline">ORDEN DE PRODUCCIÓN · {codigoLote}</p>
+                  <h2
+                    id="titulo-confirmar-lote"
+                    className="font-serif text-2xl font-bold text-pa-text"
+                  >
+                    Confirmar Lote
+                  </h2>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={guardando}
+                onClick={onClose}
+                className="rounded-xl p-2 text-pa-text-2 hover:bg-pa-surface-2 hover:text-pa-text disabled:opacity-40"
+                aria-label="Cerrar"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="mt-4 rounded-2xl border border-pa-border bg-pa-surface p-4 text-center">
+              <p className="text-sm font-bold uppercase tracking-wider text-pa-gold-light">
+                «{nombreFormula}»
+              </p>
+              <p className="mt-1 text-xs text-pa-text-2">
+                {esAcorde
+                  ? `${unidades} lote(s) de ${volumenUnidad.toFixed(0)} g (Acorde puro 100%)`
+                  : `${unidades} unidad(es) de ${volumenUnidad.toFixed(0)} ml (${categoriaCodigo})`}
+              </p>
+            </div>
+
+            <div className="mt-4 space-y-2.5 text-xs">
+              <div className="flex items-center justify-between rounded-xl bg-pa-surface-2 px-3.5 py-2.5">
+                <div>
+                  <p className="font-semibold text-pa-text">
+                    {esAcorde ? 'Concentrado de Acorde' : 'Esencia / Concentrado'}
+                  </p>
+                  <p className="text-[11px] text-pa-hint">
+                    {pctPesoEsencia.toFixed(1)} % p/p
+                  </p>
+                </div>
+                <strong className="text-sm text-pa-gold-light">
+                  {gramosEsencia.toFixed(2)} g
+                </strong>
+              </div>
+
+              <div className="flex items-center justify-between rounded-xl bg-pa-surface-2 px-3.5 py-2.5">
+                <div className="min-w-0 pr-2">
+                  <p className="truncate font-semibold text-pa-text">{nombreSolvente}</p>
+                  <p className="text-[11px] text-pa-hint">
+                    {esAcorde
+                      ? 'No aplica'
+                      : `${mlSolvente.toFixed(1)} ml (${pctPesoSolvente.toFixed(1)}%)`}
+                  </p>
+                </div>
+                <strong className="shrink-0 text-sm text-pa-text">
+                  {esAcorde ? '0.00 g' : `${gramosSolvente.toFixed(2)} g`}
+                </strong>
+              </div>
+
+              <div className="flex items-center justify-between rounded-xl border border-pa-gold-muted/50 bg-pa-gold-container/50 px-3.5 py-3">
+                <span className="font-bold uppercase tracking-wider text-pa-text">
+                  Peso neto total
+                </span>
+                <span className="text-right">
+                  <strong className="text-base text-pa-gold-light">
+                    {pesoNetoTotal.toFixed(2)} g
+                  </strong>{' '}
+                  <span className="text-pa-text-2">
+                    {esAcorde ? '/ Producción' : `/ ${volumenTotal.toFixed(0)} ml`}
+                  </span>
+                </span>
+              </div>
+            </div>
+
+            <p className="mt-3 text-[11px] leading-relaxed text-pa-hint">
+              Al confirmar se registrará el lote en estado <strong>MACERACION</strong> y se
+              descontarán atómicamente los gramos de cada materia prima del inventario.
+            </p>
+
+            {error && (
+              <div className="mt-3 rounded-xl border border-pa-danger-stroke bg-pa-danger-bg px-3.5 py-2.5 text-xs font-medium text-pa-danger-text">
+                {error}
+              </div>
+            )}
+
+            <div className="mt-5 flex items-center justify-end gap-3">
+              <button
+                type="button"
+                disabled={guardando}
+                onClick={onClose}
+                className="pa-btn-outline px-4 py-2.5 text-xs font-bold"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={guardando}
+                onClick={onConfirm}
+                className="pa-btn-primary px-5 py-2.5 text-xs font-bold"
+              >
+                {guardando ? 'Registrando...' : 'Guardar y Descontar Stock'}
+              </button>
+            </div>
+          </>
         )}
-
-        <div className="mt-5 flex items-center justify-end gap-3">
-          <button
-            type="button"
-            disabled={guardando}
-            onClick={onClose}
-            className="pa-btn-outline px-4 py-2.5 text-xs font-bold"
-          >
-            Cancelar
-          </button>
-          <button
-            type="button"
-            disabled={guardando}
-            onClick={onConfirm}
-            className="pa-btn-primary px-5 py-2.5 text-xs font-bold"
-          >
-            {guardando ? 'Registrando...' : 'Guardar y Descontar Stock'}
-          </button>
-        </div>
       </div>
     </div>
   );

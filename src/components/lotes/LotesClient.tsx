@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   Check,
@@ -47,23 +47,6 @@ export function LotesClient({ lotes: lotesProp }: LotesClientProps = {}) {
   const lotes = lotesProp ?? lotesCache;
   const [busqueda, setBusqueda] = useState('');
   const [filtroEstado, setFiltroEstado] = useState<FiltroEstado>('TODOS');
-  const [toastCodigoLote, setToastCodigoLote] = useState<string | null>(null);
-
-  useEffect(() => {
-    const url = new URL(window.location.href);
-    const creado = url.searchParams.get('creado');
-    if (!creado) return;
-
-    setToastCodigoLote(creado);
-    url.searchParams.delete('creado');
-    window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
-
-    const timer = window.setTimeout(() => {
-      setToastCodigoLote(null);
-    }, 5000);
-
-    return () => window.clearTimeout(timer);
-  }, []);
 
   const metricas = useMemo(() => {
     const totalVol = lotes.reduce((sum, l) => sum + Number(l.volumen_total_ml), 0);
@@ -86,35 +69,6 @@ export function LotesClient({ lotes: lotesProp }: LotesClientProps = {}) {
 
   return (
     <div className="space-y-6">
-      {/* Toast flotante de lote creado */}
-      {toastCodigoLote && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="fixed inset-x-4 top-4 z-50 flex items-center gap-3.5 rounded-2xl border border-[#34D399]/50 border-l-4 border-l-[#34D399] bg-[#1E162D] px-4 py-3.5 shadow-2xl sm:inset-x-auto sm:right-5 sm:top-5 sm:w-full sm:max-w-md"
-        >
-          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#133D29] text-[#34D399]">
-            <Check className="h-5 w-5 stroke-[2.5]" />
-          </span>
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-bold text-white">
-              Lote {toastCodigoLote} creado con éxito
-            </p>
-            <p className="mt-0.5 text-xs text-pa-text-2">
-              Stock descontado del boticario · Maceración iniciada
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => setToastCodigoLote(null)}
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-pa-text-2 transition hover:bg-white/10 hover:text-white"
-            aria-label="Cerrar notificación"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-      )}
-
       {/* Cabecera */}
       <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
         <div>

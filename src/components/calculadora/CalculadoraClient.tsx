@@ -102,6 +102,7 @@ export function CalculadoraClient({
   const [modalConfirmarAbierto, setModalConfirmarAbierto] = useState(false);
   const [codigoLoteActual, setCodigoLoteActual] = useState('');
   const [guardandoLote, setGuardandoLote] = useState(false);
+  const [loteCreadoExito, setLoteCreadoExito] = useState(false);
   const [errorProduccion, setErrorProduccion] = useState<string | null>(null);
 
   const formulaActiva = useMemo(() => {
@@ -241,8 +242,15 @@ export function CalculadoraClient({
     const sufijo = String(Date.now()).slice(-6);
     setCodigoLoteActual(`${esAcorde ? 'ACORDE-' : 'LOTE-'}${sufijo}`);
     setErrorProduccion(null);
+    setLoteCreadoExito(false);
     setModalStockAbierto(false);
     setModalConfirmarAbierto(true);
+  };
+
+  const cerrarModalConfirmacion = () => {
+    setModalConfirmarAbierto(false);
+    setLoteCreadoExito(false);
+    setErrorProduccion(null);
   };
 
   const handleConfirmarProduccion = async () => {
@@ -268,9 +276,8 @@ export function CalculadoraClient({
       return;
     }
 
-    setModalConfirmarAbierto(false);
-    await refreshData();
-    router.push(`/lotes?creado=${encodeURIComponent(codigoLoteActual)}`);
+    setLoteCreadoExito(true);
+    void refreshData();
   };
 
   const renderBloqueEstrato = (
@@ -760,9 +767,14 @@ export function CalculadoraClient({
         mlSolvente={mlSolvente}
         volumenTotal={volumenTotalLote}
         guardando={guardandoLote}
+        creadoExitosamente={loteCreadoExito}
         error={errorProduccion}
-        onClose={() => setModalConfirmarAbierto(false)}
+        onClose={cerrarModalConfirmacion}
         onConfirm={handleConfirmarProduccion}
+        onVerLotes={() => {
+          cerrarModalConfirmacion();
+          router.push('/lotes');
+        }}
       />
     </div>
   );
