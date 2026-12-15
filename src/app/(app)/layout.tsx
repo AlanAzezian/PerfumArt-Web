@@ -9,10 +9,10 @@ import type {
   MateriaPrima,
   TipoMateriaPrima,
 } from '@/types/database';
+import { agruparFormulasConDetalles } from '@/types/database';
 import { AppShell } from '@/components/layout/AppShell';
 import {
   PerfumArtDataProvider,
-  agruparFormulasConDetalles,
   type PerfumArtInitialData,
 } from '@/components/providers/PerfumArtDataProvider';
 
@@ -26,62 +26,96 @@ async function AuthenticatedShell({ children }: { children: React.ReactNode }) {
     redirect('/login');
   }
 
-  // Carga paralela única de todo el taller al entrar a (app)
-  const [
-    { data: tipos },
-    { data: familias },
-    { data: materiasPrimas },
-    { data: formulas },
-    { data: detalles },
-    { data: lotes },
-  ] = await Promise.all([
-    supabase
-      .from('tipos_materia_prima')
-      .select('*')
-      .order('nombre', { ascending: true }),
-    supabase
-      .from('familias_olfativas')
-      .select('*')
-      .order('nombre', { ascending: true }),
-    supabase
-      .from('materias_primas')
-      .select('*')
-      .order('nombre', { ascending: true }),
-    supabase.from('formulas').select('*').order('id', { ascending: false }),
-    supabase.from('formula_detalle').select('*'),
-    supabase
-      .from('lotes_produccion')
-      .select(
-        `
-        *,
-        formula:formulas (
-          id,
-          nombre,
-          tipo,
-          pct_notas_salida,
-          pct_notas_corazon,
-          pct_notas_fondo,
-          concentracion_final
-        ),
-        solvente:materias_primas!lotes_produccion_id_solvente_fkey (
-          id,
-          nombre
-        )
-      `
-      )
-      .order('id', { ascending: false }),
-  ]);
-
-  const initialData: PerfumArtInitialData = {
-    tiposMateriaPrima: (tipos ?? []) as TipoMateriaPrima[],
-    familiasOlfativas: (familias ?? []) as FamiliaOlfativa[],
-    materiasPrimas: (materiasPrimas ?? []) as MateriaPrima[],
-    formulas: agruparFormulasConDetalles(
-      (formulas ?? []) as Formula[],
-      (detalles ?? []) as FormulaDetalle[]
-    ),
-    lotes: (lotes ?? []) as unknown as LoteProduccion[],
+  let initialData: PerfumArtInitialData = {
+    tiposMateriaPrima: [],
+    familiasOlfativas: [],
+    materiasPrimas: [],
+    formulas: [],
+    lotes: [],
   };
+
+  try {
+    // Carga paralela única de todo el taller al entrar a (app) con tolerancia a fallos individuales
+    const [
+      tiposRes,
+      familiasRes,
+      materiasRes,
+      formulasRes,
+      detallesRes,
+      lotesRes,
+    ] = await Promise.allSettled([
+      supabase
+        .from('tipos_materia_prima')
+        .select('*')
+        .order('nombre', { ascending: true }),
+      supabase
+        .from('familias_olfativas')
+        .select('*')
+        .order('nombre', { ascending: true }),
+      supabase
+        .from('materias_primas')
+        .select('*')
+        .order('nombre', { ascending: true }),
+      supabase.from('formulas').select('*').order('id', { ascending: false }),
+      supabase.from('formula_detalle').select('*'),
+      supabase
+        .from('lotes_produccion')
+        .select(
+          `
+          *,
+          formula:formulas (
+            id,
+            nombre,
+            tipo,
+            pct_notas_salida,
+            pct_notas_corazon,
+            pct_notas_fondo,
+            concentracion_final
+          ),
+          solvente:materias_primas!lotes_produccion_id_solvente_fkey (
+            id,
+            nombre
+          )
+        `
+        )
+        .order('id', { ascending: false }),
+    ]);
+
+    const tipos =
+      tiposRes.status === 'fulfilled' && !tiposRes.value.error
+        ? ((tiposRes.value.data ?? []) as TipoMateriaPrima[])
+        : [];
+    const familias =
+      familiasRes.status === 'fulfilled' && !familiasRes.value.error
+        ? ((familiasRes.value.data ?? []) as FamiliaOlfativa[])
+        : [];
+    const materiasPrimas =
+      materiasRes.status === 'fulfilled' && !materiasRes.value.error
+        ? ((materiasRes.value.data ?? []) as MateriaPrima[])
+        : [];
+    const formulas =
+      formulasRes.status === 'fulfilled' && !formulasRes.value.error
+        ? ((formulasRes.value.data ?? []) as Formula[])
+        : [];
+    const detalles =
+      detallesRes.status === 'fulfilled' && !detallesRes.value.error
+        ? ((detallesRes.value.data ?? []) as FormulaDetalle[])
+        : [];
+    const lotes =
+      lotesRes.status === 'fulfilled' && !lotesRes.value.error
+        ? ((lotesRes.value.data ?? []) as unknown as LoteProduccion[])
+        : [];
+
+    initialData = {
+      tiposMateriaPrima: tipos,
+      familiasOlfativas: familias,
+      materiasPrimas,
+      formulas: agruparFormulasConDetalles(formulas, detalles),
+      lotes,
+    };
+  } catch {
+    // Si hay un fallo inesperado de red, continuar renderizando con listas vacías
+  }
 
   return (
     <PerfumArtDataProvider initialData={initialData}>

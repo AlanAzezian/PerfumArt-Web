@@ -78,6 +78,10 @@ export interface FormulaDetalle {
   materia_prima?: Pick<MateriaPrima, 'id' | 'nombre' | 'pureza_concentracion' | 'stock_actual' | 'tipo_materia_prima'>;
 }
 
+export interface FormulaCompleta extends Formula {
+  detalles: FormulaDetalle[];
+}
+
 export interface LoteProduccion {
   id: number;
   user_id: string;
@@ -253,4 +257,20 @@ export function calcularDiaMaceracion(fechaInicioIso: string, diasTotales: numbe
   const diffMs = Math.max(0, Date.now() - inicio);
   const diasTranscurridos = Math.floor(diffMs / (1000 * 60 * 60 * 24));
   return Math.min(diasTotales, diasTranscurridos + 1);
+}
+
+export function agruparFormulasConDetalles(
+  formulas: Formula[],
+  detalles: FormulaDetalle[]
+): FormulaCompleta[] {
+  const detallesPorFormula = new Map<number, FormulaDetalle[]>();
+  for (const d of detalles) {
+    const arr = detallesPorFormula.get(d.id_formula) ?? [];
+    arr.push(d);
+    detallesPorFormula.set(d.id_formula, arr);
+  }
+  return formulas.map((f) => ({
+    ...f,
+    detalles: detallesPorFormula.get(f.id) ?? [],
+  }));
 }

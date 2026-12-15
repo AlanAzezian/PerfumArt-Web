@@ -12,15 +12,15 @@ import { createClient } from '@/lib/supabase/client';
 import type {
   FamiliaOlfativa,
   Formula,
+  FormulaCompleta,
   FormulaDetalle,
   LoteProduccion,
   MateriaPrima,
   TipoMateriaPrima,
 } from '@/types/database';
+import { agruparFormulasConDetalles } from '@/types/database';
 
-export interface FormulaCompleta extends Formula {
-  detalles: FormulaDetalle[];
-}
+export type { FormulaCompleta };
 
 export interface PerfumArtInitialData {
   tiposMateriaPrima: TipoMateriaPrima[];
@@ -36,22 +36,6 @@ interface PerfumArtDataContextValue extends PerfumArtInitialData {
 }
 
 const PerfumArtDataContext = createContext<PerfumArtDataContextValue | null>(null);
-
-export function agruparFormulasConDetalles(
-  formulas: Formula[],
-  detalles: FormulaDetalle[]
-): FormulaCompleta[] {
-  const detallesPorFormula = new Map<number, FormulaDetalle[]>();
-  for (const d of detalles) {
-    const arr = detallesPorFormula.get(d.id_formula) ?? [];
-    arr.push(d);
-    detallesPorFormula.set(d.id_formula, arr);
-  }
-  return formulas.map((f) => ({
-    ...f,
-    detalles: detallesPorFormula.get(f.id) ?? [],
-  }));
-}
 
 export function PerfumArtDataProvider({
   initialData,
