@@ -31,6 +31,7 @@ const FILTROS_ESTADO: { id: FiltroEstado; label: string }[] = [
   { id: 'MACERACION', label: 'En Maceración' },
   { id: 'MADURADO', label: 'Madurados' },
   { id: 'EMBOTELLADO', label: 'Embotellados' },
+  { id: 'DESCARTADO', label: 'Descartados' },
 ];
 
 function formatearFechaCorta(iso: string): string {
@@ -49,11 +50,13 @@ export function LotesClient({ lotes: lotesProp }: LotesClientProps = {}) {
   const [filtroEstado, setFiltroEstado] = useState<FiltroEstado>('TODOS');
 
   const metricas = useMemo(() => {
-    const totalVol = lotes.reduce((sum, l) => sum + Number(l.volumen_total_ml), 0);
-    const listos = lotes.filter(
+    const activos = lotes.filter((l) => l.estado !== 'DESCARTADO');
+    const descartados = lotes.length - activos.length;
+    const totalVol = activos.reduce((sum, l) => sum + Number(l.volumen_total_ml), 0);
+    const listos = activos.filter(
       (l) => l.estado === 'MADURADO' || l.estado === 'EMBOTELLADO'
     ).length;
-    return { totalVol, listos };
+    return { activos: activos.length, descartados, totalVol, listos };
   }, [lotes]);
 
   const lotesFiltrados = useMemo(() => {
@@ -77,12 +80,22 @@ export function LotesClient({ lotes: lotesProp }: LotesClientProps = {}) {
             Lotes y Maceración
           </h1>
           <p className="mt-1 text-sm text-pa-text-2">
-            {lotes.length} {lotes.length === 1 ? 'lote activo' : 'lotes'} ·{' '}
+            {metricas.activos} {metricas.activos === 1 ? 'lote activo' : 'lotes activos'} ·{' '}
             {metricas.totalVol.toFixed(0)} ml/g en cuba ·{' '}
             <strong className="text-pa-gold-light">
-              {metricas.listos} / {lotes.length}
+              {metricas.listos} / {metricas.activos}
             </strong>{' '}
             listos / envasados
+            {metricas.descartados > 0 && (
+              <>
+                {' '}
+                ·{' '}
+                <span className="text-pa-danger-text">
+                  {metricas.descartados}{' '}
+                  {metricas.descartados === 1 ? 'descartado' : 'descartados'}
+                </span>
+              </>
+            )}
           </p>
         </div>
 
@@ -170,10 +183,12 @@ export function LotesClient({ lotes: lotesProp }: LotesClientProps = {}) {
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           {lotesFiltrados.map((lote) => {
             const esAcorde = lote.es_acorde || lote.formula?.tipo === 'ACORDE';
+            const esDescartado = lote.estado === 'DESCARTADO';
             const diasTotales = esAcorde ? 14 : 35;
             const diaActual = calcularDiaMaceracion(lote.fecha_elaboracion, diasTotales);
-            const pctMaceracion =
-              lote.estado === 'EMBOTELLADO' || lote.estado === 'MADURADO'
+            const pctMaceracion = esDescartado
+              ? 0
+              : lote.estado === 'EMBOTELLADO' || lote.estado === 'MADURADO'
                 ? 100
                 : Math.min(100, Math.max(3, Math.round((diaActual * 100) / diasTotales)));
 
@@ -184,7 +199,12 @@ export function LotesClient({ lotes: lotesProp }: LotesClientProps = {}) {
             let faseFooter = '';
             let badgeActivo = false;
 
-            if (lote.estado === 'EMBOTELLADO') {
+            if (esDescartado) {
+              badgeTexto = 'DESCARTADO';
+              faseFooter = lote.motivo_descarte?.trim()
+                ? `Motivo: ${lote.motivo_descarte.trim()}`
+                : 'Lote descartado · Sin devolución de stock';
+            } else if (lote.estado === 'EMBOTELLADO') {
               badgeTexto = esAcorde ? '★ EN INVENTARIO' : '★ EMBOTELLADO';
               faseFooter = esAcorde
                 ? 'Maduración finalizada · Disponible para perfumes'
@@ -211,12 +231,20 @@ export function LotesClient({ lotes: lotesProp }: LotesClientProps = {}) {
               <Link
                 key={lote.id}
                 href={`/lotes/${lote.id}`}
-                className="pa-card block p-5 transition hover:border-pa-gold-muted hover:shadow-lg"
+                className={`pa-card block p-5 transition hover:shadow-lg ${
+                  esDescartado
+                    ? 'border-pa-danger-stroke/40 opacity-90 hover:border-pa-danger-stroke'
+                    : 'hover:border-pa-gold-muted'
+                }`}
               >
                 <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-xs font-bold uppercase tracking-wider text-pa-gold">
+                      <span
+                        className={`text-xs font-bold uppercase tracking-wider ${
+                          esDescartado ? 'text-pa-danger-text' : 'text-pa-gold'
+                        }`}
+                      >
                         {lote.codigo_lote}
                       </span>
                       <span className="text-xs text-pa-hint">
@@ -251,9 +279,11 @@ export function LotesClient({ lotes: lotesProp }: LotesClientProps = {}) {
 
                   <span
                     className={`rounded-full px-2.5 py-1 text-[10px] font-bold tracking-wider ${
-                      badgeActivo
-                        ? 'bg-pa-gold-container text-pa-gold-light'
-                        : 'bg-pa-surface-2 text-pa-gold'
+                      esDescartado
+                        ? 'border border-pa-danger-stroke/70 bg-pa-danger-bg text-pa-danger-text'
+                        : badgeActivo
+                          ? 'bg-pa-gold-container text-pa-gold-light'
+                          : 'bg-pa-surface-2 text-pa-gold'
                     }`}
                   >
                     {badgeTexto}
@@ -263,15 +293,27 @@ export function LotesClient({ lotes: lotesProp }: LotesClientProps = {}) {
                 {/* Progreso de maceración */}
                 <div className="mt-3.5 h-2 w-full overflow-hidden rounded-full bg-pa-surface-2">
                   <div
-                    className="h-full rounded-full bg-pa-gold transition-all"
-                    style={{ width: `${pctMaceracion}%` }}
+                    className={`h-full rounded-full transition-all ${
+                      esDescartado ? 'bg-pa-danger-stroke/70' : 'bg-pa-gold'
+                    }`}
+                    style={{ width: `${esDescartado ? 100 : pctMaceracion}%` }}
                   />
                 </div>
 
                 <div className="mt-2 flex items-center justify-between gap-2 text-[11px]">
-                  <span className="truncate text-pa-text-2">{faseFooter}</span>
-                  <span className="inline-flex shrink-0 items-center gap-0.5 font-bold text-pa-gold-light">
-                    {pctMaceracion}% completado
+                  <span
+                    className={`truncate ${
+                      esDescartado ? 'text-pa-danger-text/90' : 'text-pa-text-2'
+                    }`}
+                  >
+                    {faseFooter}
+                  </span>
+                  <span
+                    className={`inline-flex shrink-0 items-center gap-0.5 font-bold ${
+                      esDescartado ? 'text-pa-danger-text' : 'text-pa-gold-light'
+                    }`}
+                  >
+                    {esDescartado ? 'Ver detalle' : `${pctMaceracion}% completado`}
                     <ChevronRight className="h-3.5 w-3.5" />
                   </span>
                 </div>

@@ -19,6 +19,7 @@ const producirLoteSchema = z.object({
   concentracion_pct: z.coerce.number().finite().gt(0).max(100),
   id_solvente: z.coerce.number().int().positive().nullable(),
   es_acorde: z.boolean(),
+  estado_inicial: z.enum(['MACERACION', 'EMBOTELLADO']).default('MACERACION'),
   insumos: z.array(insumoDescuentoSchema).min(1).max(200),
 });
 
@@ -27,6 +28,8 @@ export type ProducirLoteInput = z.input<typeof producirLoteSchema>;
 export interface ProducirLoteResult {
   ok: boolean;
   idLote?: number;
+  estadoInicial?: 'MACERACION' | 'EMBOTELLADO';
+  acordeIncorporado?: boolean;
   error?: string;
 }
 
@@ -60,6 +63,7 @@ export async function producirLote(input: ProducirLoteInput): Promise<ProducirLo
       cantidad_requerida: Number(it.cantidad_requerida.toFixed(4)),
       unidad_medida: it.unidad_medida,
     })),
+    p_estado_inicial: parsed.data.estado_inicial,
   });
 
   if (error) {
@@ -71,8 +75,19 @@ export async function producirLote(input: ProducirLoteInput): Promise<ProducirLo
     };
   }
 
+  const acordeIncorporado =
+    parsed.data.estado_inicial === 'EMBOTELLADO' && parsed.data.es_acorde;
+
   revalidatePath('/inventario');
   revalidatePath('/calculadora');
   revalidatePath('/lotes');
-  return { ok: true, idLote: Number(data) };
+  if (acordeIncorporado) {
+    revalidatePath('/formulacion');
+  }
+  return {
+    ok: true,
+    idLote: Number(data),
+    estadoInicial: parsed.data.estado_inicial,
+    acordeIncorporado,
+  };
 }

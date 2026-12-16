@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useMemo, useState, useSyncExternalStore } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -11,8 +11,10 @@ import {
   Droplets,
   Heart,
   Layers,
+  Plus,
   Save,
   Sun,
+  X,
 } from 'lucide-react';
 import type {
   Formula,
@@ -36,7 +38,10 @@ import {
   VerificacionStockModal,
   type ItemVerificacionStock,
 } from './VerificacionStockModal';
-import { ConfirmarLoteModal } from './ConfirmarLoteModal';
+import {
+  ConfirmarLoteModal,
+  type EstadoInicialLote,
+} from './ConfirmarLoteModal';
 
 export interface FormulaCalculadora extends Formula {
   detalles: FormulaDetalle[];
@@ -49,6 +54,85 @@ interface CalculadoraClientProps {
 }
 
 const VOLUMENES_PRESET = [30, 50, 100, 250] as const;
+const CUSTOM_PRESETS_KEY = 'perfumart_frascos_custom_v1';
+const CUSTOM_PRESETS_EVENT = 'perfumart:frascos-custom-updated';
+const MAX_CUSTOM_PRESETS = 4;
+const MIN_VOLUMEN_CUSTOM = 1;
+const MAX_VOLUMEN_CUSTOM = 10000;
+const EMPTY_CUSTOM_PRESETS: number[] = [];
+
+let cachedPresetsRaw: string | null = null;
+let cachedPresetsValue: number[] = EMPTY_CUSTOM_PRESETS;
+
+function parseCustomPresets(raw: string | null): number[] {
+  if (!raw) return EMPTY_CUSTOM_PRESETS;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return EMPTY_CUSTOM_PRESETS;
+    const limpios: number[] = [];
+    for (const item of parsed) {
+      const n = Number(item);
+      if (
+        Number.isFinite(n) &&
+        n >= MIN_VOLUMEN_CUSTOM &&
+        n <= MAX_VOLUMEN_CUSTOM &&
+        !(VOLUMENES_PRESET as readonly number[]).includes(n) &&
+        !limpios.includes(n)
+      ) {
+        limpios.push(n);
+        if (limpios.length >= MAX_CUSTOM_PRESETS) break;
+      }
+    }
+    return limpios.length > 0 ? limpios : EMPTY_CUSTOM_PRESETS;
+  } catch {
+    return EMPTY_CUSTOM_PRESETS;
+  }
+}
+
+function getCustomPresetsSnapshot(): number[] {
+  if (typeof window === 'undefined') return EMPTY_CUSTOM_PRESETS;
+  try {
+    const raw = window.localStorage.getItem(CUSTOM_PRESETS_KEY);
+    if (raw === cachedPresetsRaw) return cachedPresetsValue;
+    cachedPresetsRaw = raw;
+    cachedPresetsValue = parseCustomPresets(raw);
+    return cachedPresetsValue;
+  } catch {
+    return EMPTY_CUSTOM_PRESETS;
+  }
+}
+
+function getCustomPresetsServerSnapshot(): number[] {
+  return EMPTY_CUSTOM_PRESETS;
+}
+
+function subscribeCustomPresets(callback: () => void): () => void {
+  if (typeof window === 'undefined') return () => {};
+  const handler = () => callback();
+  window.addEventListener('storage', handler);
+  window.addEventListener(CUSTOM_PRESETS_EVENT, handler);
+  return () => {
+    window.removeEventListener('storage', handler);
+    window.removeEventListener(CUSTOM_PRESETS_EVENT, handler);
+  };
+}
+
+function guardarCustomPresetsStorage(presets: number[]) {
+  if (typeof window === 'undefined') return;
+  try {
+    const raw = JSON.stringify(presets);
+    window.localStorage.setItem(CUSTOM_PRESETS_KEY, raw);
+    cachedPresetsRaw = raw;
+    cachedPresetsValue = presets.length > 0 ? presets : EMPTY_CUSTOM_PRESETS;
+    window.dispatchEvent(new Event(CUSTOM_PRESETS_EVENT));
+  } catch {
+    // Ignorar errores de cuota o modo privado
+  }
+}
+
+function formatearMedida(valor: number): string {
+  return Number.isInteger(valor) ? valor.toFixed(0) : valor.toFixed(1);
+}
 
 function formatearFechaCorta(date: Date): string {
   const dd = String(date.getDate()).padStart(2, '0');
@@ -95,15 +179,26 @@ export function CalculadoraClient({
     return 20;
   });
   const [volumenUnidad, setVolumenUnidad] = useState<number>(100);
+  const [modoPersonalizado, setModoPersonalizado] = useState<boolean>(false);
+  const [volumenCustomStr, setVolumenCustomStr] = useState<string>('');
   const [unidadesStr, setUnidadesStr] = useState<string>('1');
   const [idSolventeSel, setIdSolventeSel] = useState<string>(
     solventes[0] ? String(solventes[0].id) : ''
+  );
+
+  const customPresets = useSyncExternalStore(
+    subscribeCustomPresets,
+    getCustomPresetsSnapshot,
+    getCustomPresetsServerSnapshot
   );
 
   // Modales y estado de guardado
   const [modalStockAbierto, setModalStockAbierto] = useState(false);
   const [modalConfirmarAbierto, setModalConfirmarAbierto] = useState(false);
   const [codigoLoteActual, setCodigoLoteActual] = useState('');
+  const [estadoInicialLote, setEstadoInicialLote] =
+    useState<EstadoInicialLote>('MACERACION');
+  const [acordeIncorporadoExito, setAcordeIncorporadoExito] = useState(false);
   const [guardandoLote, setGuardandoLote] = useState(false);
   const [loteCreadoExito, setLoteCreadoExito] = useState(false);
   const [errorProduccion, setErrorProduccion] = useState<string | null>(null);
@@ -137,6 +232,65 @@ export function CalculadoraClient({
   const esAcorde = formulaActiva?.tipo === 'ACORDE';
   const unidadesParsed = Number.parseInt(unidadesStr, 10);
   const unidades = Number.isFinite(unidadesParsed) && unidadesParsed > 0 ? unidadesParsed : 1;
+
+  // Validación del volumen personalizado en tiempo real
+  const volumenCustomParsed = Number.parseFloat(volumenCustomStr.replace(',', '.'));
+  const volumenCustomValido =
+    Number.isFinite(volumenCustomParsed) &&
+    volumenCustomParsed >= MIN_VOLUMEN_CUSTOM &&
+    volumenCustomParsed <= MAX_VOLUMEN_CUSTOM;
+  const volumenCustomInvalido =
+    modoPersonalizado && volumenCustomStr.trim() !== '' && !volumenCustomValido;
+
+  const volumenCustomNormalizado = volumenCustomValido
+    ? Number(volumenCustomParsed.toFixed(1))
+    : null;
+
+  const puedeGuardarPresetCustom =
+    modoPersonalizado &&
+    volumenCustomNormalizado !== null &&
+    customPresets.length < MAX_CUSTOM_PRESETS &&
+    !(VOLUMENES_PRESET as readonly number[]).includes(volumenCustomNormalizado) &&
+    !customPresets.includes(volumenCustomNormalizado);
+
+  const handleSeleccionarPresetVolumen = (vol: number) => {
+    setModoPersonalizado(false);
+    setVolumenUnidad(vol);
+  };
+
+  const handleActivarPersonalizado = () => {
+    setModoPersonalizado(true);
+    if (volumenCustomStr.trim() === '') {
+      setVolumenCustomStr(String(volumenUnidad));
+    } else if (volumenCustomValido) {
+      setVolumenUnidad(Number(volumenCustomParsed.toFixed(1)));
+    }
+  };
+
+  const handleCambioVolumenCustom = (raw: string) => {
+    setVolumenCustomStr(raw);
+    const parsed = Number.parseFloat(raw.replace(',', '.'));
+    if (
+      Number.isFinite(parsed) &&
+      parsed >= MIN_VOLUMEN_CUSTOM &&
+      parsed <= MAX_VOLUMEN_CUSTOM
+    ) {
+      setVolumenUnidad(Number(parsed.toFixed(1)));
+    }
+  };
+
+  const handleGuardarPresetCustom = () => {
+    if (!puedeGuardarPresetCustom || volumenCustomNormalizado === null) return;
+    const siguientes = [...customPresets, volumenCustomNormalizado].sort((a, b) => a - b);
+    guardarCustomPresetsStorage(siguientes);
+    setModoPersonalizado(false);
+    setVolumenUnidad(volumenCustomNormalizado);
+  };
+
+  const handleQuitarPresetCustom = (vol: number) => {
+    const siguientes = customPresets.filter((item) => item !== vol);
+    guardarCustomPresetsStorage(siguientes);
+  };
 
   // Cálculos físicos exactos
   const volumenTotalLote = volumenUnidad * unidades;
@@ -236,6 +390,12 @@ export function CalculadoraClient({
 
   const abrirModalConfirmacion = () => {
     if (!formulaActiva) return;
+    if (modoPersonalizado && !volumenCustomValido) {
+      setErrorProduccion(
+        `Ingresá una capacidad válida entre ${MIN_VOLUMEN_CUSTOM} y ${MAX_VOLUMEN_CUSTOM.toLocaleString('es-AR')} ${esAcorde ? 'g' : 'ml'}.`
+      );
+      return;
+    }
     if (!esAcorde && !solventeActivo) {
       setErrorProduccion(
         'Debés cargar al menos un solvente en Inventario antes de producir un lote de perfume.'
@@ -244,6 +404,8 @@ export function CalculadoraClient({
     }
     const sufijo = String(Date.now()).slice(-6);
     setCodigoLoteActual(`${esAcorde ? 'ACORDE-' : 'LOTE-'}${sufijo}`);
+    setEstadoInicialLote('MACERACION');
+    setAcordeIncorporadoExito(false);
     setErrorProduccion(null);
     setLoteCreadoExito(false);
     setModalStockAbierto(false);
@@ -253,6 +415,8 @@ export function CalculadoraClient({
   const cerrarModalConfirmacion = () => {
     setModalConfirmarAbierto(false);
     setLoteCreadoExito(false);
+    setAcordeIncorporadoExito(false);
+    setEstadoInicialLote('MACERACION');
     setErrorProduccion(null);
   };
 
@@ -269,6 +433,7 @@ export function CalculadoraClient({
       concentracion_pct: esAcorde ? 100 : pctEsencia,
       id_solvente: esAcorde ? null : (solventeActivo?.id ?? null),
       es_acorde: esAcorde,
+      estado_inicial: estadoInicialLote,
       insumos: insumosADescontar,
     });
 
@@ -279,6 +444,7 @@ export function CalculadoraClient({
       return;
     }
 
+    setAcordeIncorporadoExito(Boolean(res.acordeIncorporado));
     setLoteCreadoExito(true);
     void refreshData();
   };
@@ -533,8 +699,8 @@ export function CalculadoraClient({
               </p>
               <span className="rounded-full bg-pa-gold-container px-3 py-1 text-xs font-bold text-pa-gold-light">
                 {esAcorde
-                  ? `${volumenTotalLote.toFixed(0)} g · 100% Puro`
-                  : `${volumenTotalLote.toFixed(0)} ml (${unidades} u.)`}
+                  ? `${formatearMedida(volumenTotalLote)} g · 100% Puro`
+                  : `${formatearMedida(volumenTotalLote)} ml (${unidades} u.)`}
               </span>
             </div>
 
@@ -543,15 +709,15 @@ export function CalculadoraClient({
                 <span className="mb-2 block text-xs font-semibold uppercase tracking-wider text-pa-text-2">
                   {esAcorde ? 'Masa por frasco (gramos)' : 'Capacidad por frasco (ml)'}
                 </span>
-                <div className="grid grid-cols-4 gap-2">
+                <div className="flex flex-wrap gap-2">
                   {VOLUMENES_PRESET.map((vol) => {
-                    const activo = volumenUnidad === vol;
+                    const activo = !modoPersonalizado && volumenUnidad === vol;
                     return (
                       <button
                         key={vol}
                         type="button"
-                        onClick={() => setVolumenUnidad(vol)}
-                        className={`rounded-xl border py-2.5 text-xs font-bold transition ${
+                        onClick={() => handleSeleccionarPresetVolumen(vol)}
+                        className={`rounded-xl border px-3.5 py-2.5 text-xs font-bold transition ${
                           activo
                             ? 'border-pa-gold bg-pa-gold-container text-pa-gold-light'
                             : 'border-pa-border bg-pa-surface-2 text-pa-text-2 hover:text-pa-text'
@@ -561,7 +727,99 @@ export function CalculadoraClient({
                       </button>
                     );
                   })}
+
+                  {customPresets.map((vol) => {
+                    const activo = !modoPersonalizado && volumenUnidad === vol;
+                    return (
+                      <div
+                        key={`custom-${vol}`}
+                        className={`inline-flex items-center rounded-xl border text-xs font-bold transition ${
+                          activo
+                            ? 'border-pa-gold bg-pa-gold-container text-pa-gold-light'
+                            : 'border-pa-border bg-pa-surface-2 text-pa-text-2 hover:text-pa-text'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => handleSeleccionarPresetVolumen(vol)}
+                          className="py-2.5 pl-3 pr-1.5"
+                        >
+                          {formatearMedida(vol)} {esAcorde ? 'g' : 'ml'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleQuitarPresetCustom(vol)}
+                          className="mr-1.5 flex h-5 w-5 items-center justify-center rounded-md opacity-70 transition hover:bg-pa-surface hover:opacity-100"
+                          aria-label={`Quitar medida favorita ${formatearMedida(vol)} ${esAcorde ? 'g' : 'ml'}`}
+                          title="Quitar favorito"
+                        >
+                          <X className="h-3 w-3" />
+                        </button>
+                      </div>
+                    );
+                  })}
+
+                  <button
+                    type="button"
+                    onClick={handleActivarPersonalizado}
+                    className={`rounded-xl border px-3.5 py-2.5 text-xs font-bold transition ${
+                      modoPersonalizado
+                        ? 'border-pa-gold bg-pa-gold-container text-pa-gold-light'
+                        : 'border-pa-border bg-pa-surface-2 text-pa-text-2 hover:text-pa-text'
+                    }`}
+                  >
+                    Personalizado
+                  </button>
                 </div>
+
+                {modoPersonalizado && (
+                  <div className="mt-3 space-y-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <div className="relative w-40">
+                        <input
+                          id="volumen-custom-lote"
+                          type="number"
+                          inputMode="decimal"
+                          min={MIN_VOLUMEN_CUSTOM}
+                          max={MAX_VOLUMEN_CUSTOM}
+                          step="any"
+                          value={volumenCustomStr}
+                          onChange={(e) => handleCambioVolumenCustom(e.target.value)}
+                          placeholder="Ej: 60"
+                          aria-label={
+                            esAcorde
+                              ? 'Masa personalizada en gramos'
+                              : 'Capacidad personalizada en mililitros'
+                          }
+                          className="pa-input w-full py-2 pl-3.5 pr-10 text-sm font-bold tabular-nums"
+                        />
+                        <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-pa-gold-muted">
+                          {esAcorde ? 'g' : 'ml'}
+                        </span>
+                      </div>
+
+                      {puedeGuardarPresetCustom && volumenCustomNormalizado !== null && (
+                        <button
+                          type="button"
+                          onClick={handleGuardarPresetCustom}
+                          className="inline-flex items-center gap-1 rounded-xl border border-pa-gold-muted/60 bg-pa-gold-container/50 px-3 py-2 text-xs font-semibold text-pa-gold-light transition hover:border-pa-gold hover:bg-pa-gold-container"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          Guardar {formatearMedida(volumenCustomNormalizado)}{' '}
+                          {esAcorde ? 'g' : 'ml'}
+                        </button>
+                      )}
+                    </div>
+
+                    {volumenCustomInvalido && (
+                      <p className="text-[11px] font-medium text-pa-danger-text">
+                        Ingresá un valor entre {MIN_VOLUMEN_CUSTOM} y{' '}
+                        {MAX_VOLUMEN_CUSTOM.toLocaleString('es-AR')}{' '}
+                        {esAcorde ? 'g' : 'ml'}.
+                      </p>
+                    )}
+                  </div>
+                )}
               </div>
 
               <div className="sm:col-span-5">
@@ -829,6 +1087,9 @@ export function CalculadoraClient({
         gramosSolvente={gramosSolvente}
         mlSolvente={mlSolvente}
         volumenTotal={volumenTotalLote}
+        estadoInicial={estadoInicialLote}
+        onEstadoInicialChange={setEstadoInicialLote}
+        acordeIncorporado={acordeIncorporadoExito}
         guardando={guardandoLote}
         creadoExitosamente={loteCreadoExito}
         error={errorProduccion}

@@ -2,9 +2,13 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
+  AlertTriangle,
   ArrowLeft,
+  Ban,
   CheckCircle2,
+  CopyPlus,
   Droplets,
   Sparkles,
   X,
@@ -24,7 +28,8 @@ import {
   esSolventeAlcoholico,
   obtenerCategoriaConcentracion,
 } from '@/types/database';
-import { certificarAvanceLote } from '@/app/(app)/lotes/actions';
+import { certificarAvanceLote, descartarLote } from '@/app/(app)/lotes/actions';
+import { duplicarFormulaComoVersion } from '@/app/(app)/formulacion/actions';
 import { usePerfumArtData } from '@/components/providers/PerfumArtDataProvider';
 
 interface DetalleLoteClientProps {
@@ -46,11 +51,21 @@ export function DetalleLoteClient({
   detallesFormula,
   materiasPrimas,
 }: DetalleLoteClientProps) {
+  const router = useRouter();
   const { refreshData } = usePerfumArtData();
   const [estadoActual, setEstadoActual] = useState<EstadoLote>(lote.estado);
+  const [motivoDescarteActual, setMotivoDescarteActual] = useState<string | null>(
+    lote.motivo_descarte ?? null
+  );
   const [modalAvanzarAbierto, setModalAvanzarAbierto] = useState(false);
   const [avanzando, setAvanzando] = useState(false);
+  const [modalDescartarAbierto, setModalDescartarAbierto] = useState(false);
+  const [motivoDescarteInput, setMotivoDescarteInput] = useState('');
+  const [descartando, setDescartando] = useState(false);
+  const [duplicando, setDuplicando] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [errorDescarte, setErrorDescarte] = useState<string | null>(null);
+  const [errorDuplicado, setErrorDuplicado] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
   const esAcorde = lote.es_acorde || lote.formula?.tipo === 'ACORDE';
@@ -85,42 +100,51 @@ export function DetalleLoteClient({
   // Progreso y textos de estado
   const yaMadurado = estadoActual === 'MADURADO';
   const yaEmbotellado = estadoActual === 'EMBOTELLADO';
+  const estaDescartado = estadoActual === 'DESCARTADO';
+  const puedeDescartar = estadoActual === 'MACERACION' || estadoActual === 'MADURADO';
   const proximoEstado: EstadoLote = esAcorde || yaMadurado ? 'EMBOTELLADO' : 'MADURADO';
 
-  const pctProgreso =
-    yaEmbotellado || yaMadurado
+  const pctProgreso = estaDescartado
+    ? 100
+    : yaEmbotellado || yaMadurado
       ? 100
       : Math.min(100, Math.max(3, Math.round((diaActual * 100) / diasTotales)));
 
-  const faseTexto = yaEmbotellado
-    ? esAcorde
-      ? '✓ Acorde Madurado e Incorporado'
-      : '✓ Lote Embotellado y Etiquetado'
-    : yaMadurado
+  const faseTexto = estaDescartado
+    ? 'Lote Descartado'
+    : yaEmbotellado
       ? esAcorde
-        ? '✓ Integración Molecular Completada'
-        : '✓ Filtrado en Frío Completado · Listo para Embotellar'
-      : esAcorde
-        ? 'Maduración en Concentrado Puro'
-        : diaActual <= 14
-          ? 'Fase 1: Maceración en Frío'
-          : 'Fase 2: Filtrado y Maduración';
+        ? '✓ Acorde Madurado e Incorporado'
+        : '✓ Lote Embotellado y Etiquetado'
+      : yaMadurado
+        ? esAcorde
+          ? '✓ Integración Molecular Completada'
+          : '✓ Filtrado en Frío Completado · Listo para Embotellar'
+        : esAcorde
+          ? 'Maduración en Concentrado Puro'
+          : diaActual <= 14
+            ? 'Fase 1: Maceración en Frío'
+            : 'Fase 2: Filtrado y Maduración';
 
-  const badgeProgresoTexto = yaEmbotellado
-    ? '100% Completado'
-    : yaMadurado
-      ? '100% Madurado'
-      : `Día ${diaActual} de ${diasTotales} (${pctProgreso}%)`;
+  const badgeProgresoTexto = estaDescartado
+    ? 'DESCARTADO'
+    : yaEmbotellado
+      ? '100% Completado'
+      : yaMadurado
+        ? '100% Madurado'
+        : `Día ${diaActual} de ${diasTotales} (${pctProgreso}%)`;
 
-  const subtituloEstado = yaEmbotellado
-    ? esAcorde
-      ? 'Estado: Concentrado listo para formular perfumes'
-      : 'Estado: Producto terminado listo para despacho'
-    : yaMadurado
+  const subtituloEstado = estaDescartado
+    ? 'Lote cerrado por descarte · El stock consumido no regresó al inventario'
+    : yaEmbotellado
       ? esAcorde
-        ? 'Acción requerida: Confirmar disponibilidad en boticario'
-        : 'Acción requerida: Proceder al llenado de frascos'
-      : `${esAcorde ? 'Est. Disponible' : 'Est. Envasado'}: ${formatearFechaCorta(fechaEst)}`;
+        ? 'Estado: Concentrado listo para formular perfumes'
+        : 'Estado: Producto terminado listo para despacho'
+      : yaMadurado
+        ? esAcorde
+          ? 'Acción requerida: Confirmar disponibilidad en boticario'
+          : 'Acción requerida: Proceder al llenado de frascos'
+        : `${esAcorde ? 'Est. Disponible' : 'Est. Envasado'}: ${formatearFechaCorta(fechaEst)}`;
 
   const textoBotonAvanzar = yaEmbotellado
     ? esAcorde
@@ -155,6 +179,40 @@ export function DetalleLoteClient({
           : '✓ Lote marcado como LISTO PARA EMBOTELLAR'
     );
     void refreshData();
+  };
+
+  const handleConfirmarDescarte = async () => {
+    setErrorDescarte(null);
+    setDescartando(true);
+    const res = await descartarLote(lote.id, motivoDescarteInput);
+    setDescartando(false);
+
+    if (!res.ok) {
+      setErrorDescarte(res.error ?? 'No se pudo marcar el lote como descartado.');
+      return;
+    }
+
+    setEstadoActual('DESCARTADO');
+    setMotivoDescarteActual(res.motivoDescarte ?? null);
+    setModalDescartarAbierto(false);
+    setMotivoDescarteInput('');
+    setToast('Lote marcado como DESCARTADO. Podés crear una versión corregida (v2) para iterar la fórmula.');
+    void refreshData();
+  };
+
+  const handleCrearVersionCorregida = async () => {
+    setErrorDuplicado(null);
+    setDuplicando(true);
+    const res = await duplicarFormulaComoVersion(lote.id_formula);
+
+    if (!res.ok || !res.id) {
+      setDuplicando(false);
+      setErrorDuplicado(res.error ?? 'No se pudo crear la versión corregida de la fórmula.');
+      return;
+    }
+
+    await refreshData();
+    router.push(`/formulacion?editar=${res.id}`);
   };
 
   const renderBloqueEstrato = (
@@ -249,22 +307,49 @@ export function DetalleLoteClient({
       </header>
 
       {/* Tarjeta de estado de maceración */}
-      <section className="pa-card space-y-3 p-5 sm:p-6">
+      <section
+        className={`pa-card space-y-3 p-5 sm:p-6 ${
+          estaDescartado ? 'border-pa-danger-stroke/70' : ''
+        }`}
+      >
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-sm font-bold text-pa-text">{faseTexto}</p>
-          <span className="rounded-full bg-pa-gold-container px-3 py-1 text-xs font-bold text-pa-gold-light">
+          <p
+            className={`text-sm font-bold ${
+              estaDescartado ? 'text-pa-danger-text' : 'text-pa-text'
+            }`}
+          >
+            {faseTexto}
+          </p>
+          <span
+            className={`rounded-full px-3 py-1 text-xs font-bold ${
+              estaDescartado
+                ? 'border border-pa-danger-stroke/70 bg-pa-danger-bg text-pa-danger-text'
+                : 'bg-pa-gold-container text-pa-gold-light'
+            }`}
+          >
             {badgeProgresoTexto}
           </span>
         </div>
 
         <div className="h-2.5 w-full overflow-hidden rounded-full bg-pa-surface-2">
           <div
-            className="h-full rounded-full bg-pa-gold transition-all"
+            className={`h-full rounded-full transition-all ${
+              estaDescartado ? 'bg-pa-danger-stroke/80' : 'bg-pa-gold'
+            }`}
             style={{ width: `${pctProgreso}%` }}
           />
         </div>
 
         <p className="text-xs text-pa-text-2">{subtituloEstado}</p>
+
+        {estaDescartado && motivoDescarteActual && (
+          <div className="rounded-xl border border-pa-danger-stroke/50 bg-pa-danger-bg/60 px-3.5 py-2.5 text-xs text-pa-danger-text">
+            <span className="font-bold uppercase tracking-wider text-[10px] opacity-85">
+              Motivo del descarte:
+            </span>
+            <p className="mt-0.5 leading-relaxed">{motivoDescarteActual}</p>
+          </div>
+        )}
       </section>
 
       {/* Métricas técnicas del lote (sin Operador ni Vehículo Transportador) */}
@@ -358,25 +443,172 @@ export function DetalleLoteClient({
         )}
       </section>
 
-      {/* Botón Avanzar Lote */}
-      <div className="pt-1">
-        <button
-          type="button"
-          disabled={yaEmbotellado}
-          onClick={() => {
-            setError(null);
-            setModalAvanzarAbierto(true);
-          }}
-          className="pa-btn-primary flex w-full items-center justify-center gap-2 py-4 text-sm sm:mx-auto sm:max-w-md"
-        >
-          {yaEmbotellado ? (
-            <CheckCircle2 className="h-5 w-5" />
-          ) : (
-            <Sparkles className="h-5 w-5" />
-          )}
-          {textoBotonAvanzar}
-        </button>
+      {errorDuplicado && (
+        <div className="rounded-2xl border border-pa-danger-stroke bg-pa-danger-bg px-4 py-3 text-xs font-medium text-pa-danger-text">
+          {errorDuplicado}
+        </div>
+      )}
+
+      {/* Acciones del lote */}
+      <div className="space-y-3 pt-1">
+        {estaDescartado ? (
+          <button
+            type="button"
+            disabled={duplicando}
+            onClick={handleCrearVersionCorregida}
+            className="pa-btn-primary flex w-full items-center justify-center gap-2 py-4 text-sm sm:mx-auto sm:max-w-md"
+          >
+            <CopyPlus className="h-5 w-5" />
+            {duplicando ? 'Creando nueva versión...' : 'Crear versión corregida (v2)'}
+          </button>
+        ) : (
+          <>
+            <button
+              type="button"
+              disabled={yaEmbotellado}
+              onClick={() => {
+                setError(null);
+                setModalAvanzarAbierto(true);
+              }}
+              className="pa-btn-primary flex w-full items-center justify-center gap-2 py-4 text-sm sm:mx-auto sm:max-w-md"
+            >
+              {yaEmbotellado ? (
+                <CheckCircle2 className="h-5 w-5" />
+              ) : (
+                <Sparkles className="h-5 w-5" />
+              )}
+              {textoBotonAvanzar}
+            </button>
+
+            <div className="flex flex-col items-center justify-center gap-2.5 sm:flex-row">
+              <button
+                type="button"
+                disabled={duplicando}
+                onClick={handleCrearVersionCorregida}
+                className="pa-btn-outline inline-flex w-full items-center justify-center gap-2 px-4 py-2.5 text-xs font-bold sm:w-auto"
+              >
+                <CopyPlus className="h-4 w-4 text-pa-gold" />
+                {duplicando ? 'Creando versión...' : 'Crear versión corregida (v2)'}
+              </button>
+
+              {puedeDescartar && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setErrorDescarte(null);
+                    setMotivoDescarteInput('');
+                    setModalDescartarAbierto(true);
+                  }}
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-pa-danger-stroke/70 bg-pa-danger-bg/50 px-4 py-2.5 text-xs font-bold text-pa-danger-text transition hover:border-pa-danger-stroke hover:bg-pa-danger-bg sm:w-auto"
+                >
+                  <Ban className="h-4 w-4" />
+                  Marcar como descartado
+                </button>
+              )}
+            </div>
+          </>
+        )}
       </div>
+
+      {/* Modal Descartar Lote */}
+      {modalDescartarAbierto && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="titulo-modal-descartar"
+          onClick={() => {
+            if (!descartando) setModalDescartarAbierto(false);
+          }}
+        >
+          <div
+            className="w-full max-w-md rounded-3xl border border-pa-danger-stroke/80 bg-pa-dialog p-6 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-pa-danger-stroke/60 bg-pa-danger-bg text-pa-danger-text">
+                  <AlertTriangle className="h-5 w-5" />
+                </div>
+                <div>
+                  <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-pa-danger-text">
+                    CONTROL DE CALIDAD · DESCARTE
+                  </p>
+                  <h2
+                    id="titulo-modal-descartar"
+                    className="mt-0.5 font-serif text-2xl font-bold text-pa-text"
+                  >
+                    Descartar Lote
+                  </h2>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={descartando}
+                onClick={() => setModalDescartarAbierto(false)}
+                className="rounded-xl p-2 text-pa-text-2 hover:bg-pa-surface-2 hover:text-pa-text disabled:opacity-40"
+                aria-label="Cerrar"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="mt-4 rounded-2xl border border-pa-danger-stroke/60 bg-pa-danger-bg/70 px-4 py-3 text-xs leading-relaxed text-pa-danger-text">
+              El stock utilizado ya fue consumido y <strong>no volverá al inventario</strong>.
+              El lote quedará registrado como descartado para tu historial de pruebas.
+            </div>
+
+            <div className="mt-4">
+              <div className="mb-1.5 flex items-center justify-between">
+                <label
+                  htmlFor="motivo-descarte-input"
+                  className="text-xs font-semibold uppercase tracking-wider text-pa-text-2"
+                >
+                  Motivo del descarte (opcional)
+                </label>
+                <span className="text-[11px] tabular-nums text-pa-hint">
+                  {motivoDescarteInput.length}/300
+                </span>
+              </div>
+              <textarea
+                id="motivo-descarte-input"
+                rows={3}
+                maxLength={300}
+                value={motivoDescarteInput}
+                onChange={(e) => setMotivoDescarteInput(e.target.value)}
+                disabled={descartando}
+                placeholder="Ej: Exceso de Calone, tapó el corazón"
+                className="pa-input w-full resize-none px-3.5 py-2.5 text-sm"
+              />
+            </div>
+
+            {errorDescarte && (
+              <div className="mt-3 rounded-xl border border-pa-danger-stroke bg-pa-danger-bg px-3.5 py-2.5 text-xs text-pa-danger-text">
+                {errorDescarte}
+              </div>
+            )}
+
+            <div className="mt-6 flex items-center justify-end gap-3">
+              <button
+                type="button"
+                disabled={descartando}
+                onClick={() => setModalDescartarAbierto(false)}
+                className="pa-btn-outline px-4 py-2.5 text-xs font-bold"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                disabled={descartando}
+                onClick={handleConfirmarDescarte}
+                className="rounded-xl border border-pa-danger-stroke bg-pa-danger-bg px-5 py-2.5 text-xs font-bold text-pa-danger-text transition hover:brightness-110 disabled:opacity-50"
+              >
+                {descartando ? 'Descartando...' : 'Confirmar Descarte'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Modal Avanzar Lote */}
       {modalAvanzarAbierto && (

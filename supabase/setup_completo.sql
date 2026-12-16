@@ -122,7 +122,9 @@ CREATE TABLE IF NOT EXISTS public.lotes_produccion (
     unidades_producidas INTEGER NOT NULL CHECK (unidades_producidas > 0),
     volumen_total_ml NUMERIC(12,3) NOT NULL CHECK (volumen_total_ml > 0),
     estado TEXT NOT NULL DEFAULT 'MACERACION'
-        CHECK (estado IN ('MACERACION', 'MADURADO', 'EMBOTELLADO')),
+        CHECK (estado IN ('MACERACION', 'MADURADO', 'EMBOTELLADO', 'DESCARTADO')),
+    motivo_descarte TEXT
+        CHECK (motivo_descarte IS NULL OR char_length(motivo_descarte) <= 300),
     fecha_elaboracion TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (user_id, codigo_lote)
@@ -299,6 +301,7 @@ CREATE TRIGGER on_auth_user_created
 
 -- Bloquear ejecución directa desde clientes públicos/autenticados (solo lo invoca el trigger)
 REVOKE ALL ON FUNCTION public.seed_materias_primas_usuario(UUID) FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.handle_new_user() FROM PUBLIC, anon, authenticated;
 
 -- Proteger campos sensibles de perfiles_usuario contra auto-escalamiento
 CREATE OR REPLACE FUNCTION public.proteger_campos_perfil()
@@ -493,6 +496,10 @@ END;
 $$;
 
 -- 8.2 Registrar lote de producción con validación y descuento atómico de stock
+DROP FUNCTION IF EXISTS public.registrar_lote_produccion(
+    BIGINT, TEXT, INTEGER, NUMERIC, NUMERIC, BIGINT, BOOLEAN, JSONB
+);
+
 CREATE OR REPLACE FUNCTION public.registrar_lote_produccion(
     p_id_formula BIGINT,
     p_codigo_lote TEXT,
@@ -501,7 +508,8 @@ CREATE OR REPLACE FUNCTION public.registrar_lote_produccion(
     p_concentracion_pct NUMERIC,
     p_id_solvente BIGINT,
     p_es_acorde BOOLEAN,
-    p_insumos JSONB
+    p_insumos JSONB,
+    p_estado_inicial TEXT DEFAULT 'MACERACION'
 )
 RETURNS BIGINT
 LANGUAGE plpgsql
@@ -515,6 +523,16 @@ DECLARE
     v_mp_nombre TEXT;
     v_mp_stock NUMERIC;
     v_codigo_limpio TEXT := trim(COALESCE(p_codigo_lote, ''));
+    v_estado_inicial TEXT := upper(trim(COALESCE(p_estado_inicial, 'MACERACION')));
+    v_nombre_formula TEXT;
+    v_tipo_formula TEXT;
+    v_nombre_familia TEXT;
+    v_pct_s NUMERIC;
+    v_pct_c NUMERIC;
+    v_pct_f NUMERIC;
+    v_estrato_dominante TEXT;
+    v_id_tipo_acorde BIGINT;
+    v_id_mp_existente BIGINT;
 BEGIN
     IF v_user_id IS NULL THEN
         RAISE EXCEPTION 'No autenticado';
@@ -536,10 +554,30 @@ BEGIN
         RAISE EXCEPTION 'Porcentaje de concentración inválido';
     END IF;
 
-    IF NOT EXISTS (
-        SELECT 1 FROM public.formulas
-        WHERE id = p_id_formula AND user_id = v_user_id
-    ) THEN
+    IF v_estado_inicial NOT IN ('MACERACION', 'EMBOTELLADO') THEN
+        RAISE EXCEPTION 'Estado inicial de lote inválido';
+    END IF;
+
+    SELECT
+        f.nombre,
+        f.tipo,
+        COALESCE(fam.nombre, 'Ámbares'),
+        f.pct_notas_salida,
+        f.pct_notas_corazon,
+        f.pct_notas_fondo
+    INTO
+        v_nombre_formula,
+        v_tipo_formula,
+        v_nombre_familia,
+        v_pct_s,
+        v_pct_c,
+        v_pct_f
+    FROM public.formulas f
+    LEFT JOIN public.familias_olfativas fam ON f.id_familia = fam.id
+    WHERE f.id = p_id_formula
+      AND f.user_id = v_user_id;
+
+    IF NOT FOUND THEN
         RAISE EXCEPTION 'Fórmula no encontrada o sin permisos';
     END IF;
 
@@ -592,7 +630,7 @@ BEGIN
         END IF;
     END LOOP;
 
-    -- 2. Crear registro de lote en estado MACERACION
+    -- 2. Crear registro de lote en estado inicial ('MACERACION' o 'EMBOTELLADO')
     INSERT INTO public.lotes_produccion (
         user_id, codigo_lote, id_formula, es_acorde,
         concentracion_pct, id_solvente, unidades_producidas,
@@ -601,7 +639,7 @@ BEGIN
     VALUES (
         v_user_id, v_codigo_limpio, p_id_formula, COALESCE(p_es_acorde, FALSE),
         p_concentracion_pct, p_id_solvente, p_unidades,
-        p_volumen_total, 'MACERACION'
+        p_volumen_total, v_estado_inicial
     )
     RETURNING id INTO v_id_lote;
 
@@ -625,6 +663,51 @@ BEGIN
         SET stock_actual = stock_actual - v_rec.total_req
         WHERE id = v_rec.mp_id AND user_id = v_user_id;
     END LOOP;
+
+    -- 4. Si nace EMBOTELLADO y es un Acorde, acreditarlo al inventario en la misma transacción
+    IF v_estado_inicial = 'EMBOTELLADO'
+       AND (COALESCE(p_es_acorde, FALSE) = TRUE OR v_tipo_formula = 'ACORDE')
+    THEN
+        IF v_pct_f >= v_pct_c AND v_pct_f >= v_pct_s THEN
+            v_estrato_dominante := 'FONDO';
+        ELSIF v_pct_c >= v_pct_s THEN
+            v_estrato_dominante := 'CORAZON';
+        ELSE
+            v_estrato_dominante := 'SALIDA';
+        END IF;
+
+        SELECT id INTO v_id_tipo_acorde
+        FROM public.tipos_materia_prima
+        WHERE nombre = 'Acorde'
+        LIMIT 1;
+
+        IF v_id_tipo_acorde IS NULL THEN
+            RAISE EXCEPTION 'Catálogo incompleto: falta el tipo Acorde';
+        END IF;
+
+        SELECT id INTO v_id_mp_existente
+        FROM public.materias_primas
+        WHERE user_id = v_user_id
+          AND lower(trim(nombre)) = lower(trim(v_nombre_formula))
+        LIMIT 1;
+
+        IF v_id_mp_existente IS NOT NULL THEN
+            UPDATE public.materias_primas
+            SET stock_actual = stock_actual + p_volumen_total
+            WHERE id = v_id_mp_existente AND user_id = v_user_id;
+        ELSE
+            INSERT INTO public.materias_primas (
+                user_id, nombre, id_tipo, pureza_concentracion, unidad_medida,
+                stock_actual, stock_minimo, numero_lote_proveedor,
+                tipo_materia_prima, familia_olfativa, estrato_piramide
+            )
+            VALUES (
+                v_user_id, trim(v_nombre_formula), v_id_tipo_acorde, 100.0, 'g',
+                p_volumen_total, 5.0, v_codigo_limpio,
+                'Acorde', v_nombre_familia, v_estrato_dominante
+            );
+        END IF;
+    END IF;
 
     RETURN v_id_lote;
 END;
@@ -706,6 +789,10 @@ BEGIN
         RAISE EXCEPTION 'Este lote ya fue embotellado y no puede modificarse';
     END IF;
 
+    IF v_estado_anterior = 'DESCARTADO' THEN
+        RAISE EXCEPTION 'Este lote fue descartado y no puede modificarse';
+    END IF;
+
     IF v_estado_anterior = 'MADURADO' AND p_nuevo_estado <> 'EMBOTELLADO' THEN
         RAISE EXCEPTION 'Transición de estado inválida';
     END IF;
@@ -769,11 +856,78 @@ BEGIN
 END;
 $$;
 
+-- 8.4 Descartar lote en curso (sin devolver stock al inventario)
+CREATE OR REPLACE FUNCTION public.descartar_lote_produccion(
+    p_id_lote BIGINT,
+    p_motivo TEXT DEFAULT NULL
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY INVOKER
+SET search_path = public
+AS $$
+DECLARE
+    v_user_id UUID := auth.uid();
+    v_estado_anterior TEXT;
+    v_motivo_limpio TEXT := NULLIF(trim(COALESCE(p_motivo, '')), '');
+BEGIN
+    IF v_user_id IS NULL THEN
+        RAISE EXCEPTION 'No autenticado';
+    END IF;
+
+    IF p_id_lote IS NULL OR p_id_lote <= 0 THEN
+        RAISE EXCEPTION 'Lote inválido';
+    END IF;
+
+    IF v_motivo_limpio IS NOT NULL AND char_length(v_motivo_limpio) > 300 THEN
+        RAISE EXCEPTION 'El motivo de descarte no puede superar los 300 caracteres';
+    END IF;
+
+    SELECT estado
+    INTO v_estado_anterior
+    FROM public.lotes_produccion
+    WHERE id = p_id_lote
+      AND user_id = v_user_id
+    FOR UPDATE;
+
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'Lote no encontrado';
+    END IF;
+
+    IF v_estado_anterior = 'EMBOTELLADO' THEN
+        RAISE EXCEPTION 'Este lote ya fue embotellado y no puede descartarse';
+    END IF;
+
+    IF v_estado_anterior = 'DESCARTADO' THEN
+        RAISE EXCEPTION 'Este lote ya se encuentra descartado';
+    END IF;
+
+    IF v_estado_anterior NOT IN ('MACERACION', 'MADURADO') THEN
+        RAISE EXCEPTION 'Transición de estado inválida';
+    END IF;
+
+    UPDATE public.lotes_produccion
+    SET estado = 'DESCARTADO',
+        motivo_descarte = v_motivo_limpio
+    WHERE id = p_id_lote
+      AND user_id = v_user_id;
+
+    RETURN jsonb_build_object(
+        'ok', true,
+        'estado', 'DESCARTADO',
+        'motivo_descarte', v_motivo_limpio
+    );
+END;
+$$;
+
 REVOKE ALL ON FUNCTION public.reponer_stock_materia_prima(BIGINT, NUMERIC) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.reponer_stock_materia_prima(BIGINT, NUMERIC) TO authenticated;
 
-REVOKE ALL ON FUNCTION public.registrar_lote_produccion(BIGINT, TEXT, INTEGER, NUMERIC, NUMERIC, BIGINT, BOOLEAN, JSONB) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.registrar_lote_produccion(BIGINT, TEXT, INTEGER, NUMERIC, NUMERIC, BIGINT, BOOLEAN, JSONB) TO authenticated;
+REVOKE ALL ON FUNCTION public.registrar_lote_produccion(BIGINT, TEXT, INTEGER, NUMERIC, NUMERIC, BIGINT, BOOLEAN, JSONB, TEXT) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.registrar_lote_produccion(BIGINT, TEXT, INTEGER, NUMERIC, NUMERIC, BIGINT, BOOLEAN, JSONB, TEXT) TO authenticated;
 
 REVOKE ALL ON FUNCTION public.avanzar_estado_lote(BIGINT, TEXT) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.avanzar_estado_lote(BIGINT, TEXT) TO authenticated;
+
+REVOKE ALL ON FUNCTION public.descartar_lote_produccion(BIGINT, TEXT) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.descartar_lote_produccion(BIGINT, TEXT) TO authenticated;

@@ -6,6 +6,11 @@ export interface SupabaseErrorLike {
 const ALLOWED_RPC_MESSAGE_PREFIXES = [
   'Stock insuficiente para:',
   'Este lote ya fue embotellado',
+  'Este lote fue descartado',
+  'Este lote ya se encuentra descartado',
+  'El motivo de descarte',
+  'Estado inicial de lote inválido',
+  'Catálogo incompleto:',
   'Materia prima no encontrada',
   'Fórmula no encontrada',
   'Solvente no encontrado',

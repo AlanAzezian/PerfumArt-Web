@@ -3,6 +3,8 @@
 import { useEffect } from 'react';
 import { ArrowRight, Check, FlaskConical, X } from 'lucide-react';
 
+export type EstadoInicialLote = 'MACERACION' | 'EMBOTELLADO';
+
 interface ConfirmarLoteModalProps {
   abierto: boolean;
   codigoLote: string;
@@ -16,12 +18,19 @@ interface ConfirmarLoteModalProps {
   gramosSolvente: number;
   mlSolvente: number;
   volumenTotal: number;
+  estadoInicial: EstadoInicialLote;
+  onEstadoInicialChange: (estado: EstadoInicialLote) => void;
+  acordeIncorporado?: boolean;
   guardando: boolean;
   creadoExitosamente: boolean;
   error: string | null;
   onClose: () => void;
   onConfirm: () => void;
   onVerLotes: () => void;
+}
+
+function formatearMedida(valor: number): string {
+  return Number.isInteger(valor) ? valor.toFixed(0) : valor.toFixed(1);
 }
 
 export function ConfirmarLoteModal({
@@ -37,6 +46,9 @@ export function ConfirmarLoteModal({
   gramosSolvente,
   mlSolvente,
   volumenTotal,
+  estadoInicial,
+  onEstadoInicialChange,
+  acordeIncorporado = false,
   guardando,
   creadoExitosamente,
   error,
@@ -62,9 +74,19 @@ export function ConfirmarLoteModal({
     pesoNetoTotal > 0 ? (gramosEsencia / pesoNetoTotal) * 100 : 100;
   const pctPesoSolvente = 100 - pctPesoEsencia;
 
+  const volUnidadFmt = formatearMedida(volumenUnidad);
+  const volTotalFmt = formatearMedida(volumenTotal);
+
   const resumenProduccion = esAcorde
-    ? `${unidades} lote(s) de ${volumenUnidad.toFixed(0)} g · ${volumenTotal.toFixed(0)} g totales (Acorde puro 100%)`
-    : `${unidades} unidad(es) de ${volumenUnidad.toFixed(0)} ml (${categoriaCodigo}) · ${volumenTotal.toFixed(0)} ml totales`;
+    ? `${unidades} lote(s) de ${volUnidadFmt} g · ${volTotalFmt} g totales (Acorde puro 100%)`
+    : `${unidades} unidad(es) de ${volUnidadFmt} ml (${categoriaCodigo}) · ${volTotalFmt} ml totales`;
+
+  const subtituloExito =
+    estadoInicial === 'EMBOTELLADO'
+      ? acordeIncorporado || esAcorde
+        ? 'Stock descontado del boticario · Registrado como embotellado · Acorde incorporado al inventario'
+        : 'Stock descontado del boticario · Registrado como embotellado'
+      : 'Stock descontado del boticario · Maceración iniciada';
 
   return (
     <div
@@ -122,7 +144,7 @@ export function ConfirmarLoteModal({
             </div>
 
             <p className="mt-4 text-xs font-medium text-[#A99EB8]">
-              Stock descontado del boticario · Maceración iniciada
+              {subtituloExito}
             </p>
 
             {/* Acciones */}
@@ -179,8 +201,8 @@ export function ConfirmarLoteModal({
               </p>
               <p className="mt-1 text-xs text-pa-text-2">
                 {esAcorde
-                  ? `${unidades} lote(s) de ${volumenUnidad.toFixed(0)} g (Acorde puro 100%)`
-                  : `${unidades} unidad(es) de ${volumenUnidad.toFixed(0)} ml (${categoriaCodigo})`}
+                  ? `${unidades} lote(s) de ${volUnidadFmt} g (Acorde puro 100%)`
+                  : `${unidades} unidad(es) de ${volUnidadFmt} ml (${categoriaCodigo})`}
               </p>
             </div>
 
@@ -222,15 +244,86 @@ export function ConfirmarLoteModal({
                     {pesoNetoTotal.toFixed(2)} g
                   </strong>{' '}
                   <span className="text-pa-text-2">
-                    {esAcorde ? '/ Producción' : `/ ${volumenTotal.toFixed(0)} ml`}
+                    {esAcorde ? '/ Producción' : `/ ${volTotalFmt} ml`}
                   </span>
                 </span>
               </div>
             </div>
 
+            {/* Selector compacto de estado inicial */}
+            <div className="mt-3.5 rounded-xl border border-pa-border bg-pa-surface p-3">
+              <p className="mb-2 text-[10px] font-bold uppercase tracking-wider text-pa-gold-muted">
+                Estado inicial del lote
+              </p>
+              <div
+                className="grid grid-cols-1 gap-1.5"
+                role="radiogroup"
+                aria-label="Estado inicial del lote"
+              >
+                <label
+                  className={`flex cursor-pointer items-center gap-2.5 rounded-lg border px-3 py-2 text-xs transition ${
+                    estadoInicial === 'MACERACION'
+                      ? 'border-pa-gold bg-pa-gold-container/70 text-pa-gold-light'
+                      : 'border-transparent bg-pa-surface-2/60 text-pa-text-2 hover:border-pa-border hover:text-pa-text'
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="estado-inicial-lote"
+                    value="MACERACION"
+                    checked={estadoInicial === 'MACERACION'}
+                    disabled={guardando}
+                    onChange={() => onEstadoInicialChange('MACERACION')}
+                    className="h-3.5 w-3.5 accent-pa-gold"
+                  />
+                  <span className="font-semibold">Iniciar Maceración</span>
+                </label>
+
+                <label
+                  className={`flex cursor-pointer items-start gap-2.5 rounded-lg border px-3 py-2 text-xs transition ${
+                    estadoInicial === 'EMBOTELLADO'
+                      ? 'border-pa-gold bg-pa-gold-container/70 text-pa-gold-light'
+                      : 'border-transparent bg-pa-surface-2/60 text-pa-text-2 hover:border-pa-border hover:text-pa-text'
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name="estado-inicial-lote"
+                    value="EMBOTELLADO"
+                    checked={estadoInicial === 'EMBOTELLADO'}
+                    disabled={guardando}
+                    onChange={() => onEstadoInicialChange('EMBOTELLADO')}
+                    className="mt-0.5 h-3.5 w-3.5 accent-pa-gold"
+                  />
+                  <span className="min-w-0">
+                    <span className="block font-semibold">
+                      Registrar ya embotellado (saltar maceración)
+                    </span>
+                    <span className="mt-0.5 block text-[11px] font-normal text-pa-hint">
+                      {esAcorde
+                        ? 'Útil para acordes ya madurados · Se acreditará directo al inventario'
+                        : 'Útil para muestras rápidas o lotes ya macerados'}
+                    </span>
+                  </span>
+                </label>
+              </div>
+            </div>
+
             <p className="mt-3 text-[11px] leading-relaxed text-pa-hint">
-              Al confirmar se registrará el lote en estado <strong>MACERACION</strong> y se
-              descontarán atómicamente los gramos de cada materia prima del inventario.
+              {estadoInicial === 'EMBOTELLADO' ? (
+                <>
+                  Al confirmar se registrará el lote directamente como{' '}
+                  <strong>EMBOTELLADO</strong> y se descontarán atómicamente los gramos de
+                  cada materia prima del inventario.
+                  {esAcorde &&
+                    ' Además, el acorde se incorporará automáticamente a tu boticario.'}
+                </>
+              ) : (
+                <>
+                  Al confirmar se registrará el lote en estado <strong>MACERACION</strong> y
+                  se descontarán atómicamente los gramos de cada materia prima del inventario.
+                </>
+              )}
             </p>
 
             {error && (

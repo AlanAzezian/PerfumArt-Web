@@ -1,7 +1,7 @@
 export type EstratoPiramide = 'SALIDA' | 'CORAZON' | 'FONDO';
 export type EstratoOpcional = '' | EstratoPiramide;
 export type TipoFormulacion = 'PERFUME' | 'ACORDE';
-export type EstadoLote = 'MACERACION' | 'MADURADO' | 'EMBOTELLADO';
+export type EstadoLote = 'MACERACION' | 'MADURADO' | 'EMBOTELLADO' | 'DESCARTADO';
 export type EscalaTipografica = 1 | 1.15 | 1.3;
 
 export interface PerfilUsuario {
@@ -93,6 +93,7 @@ export interface LoteProduccion {
   unidades_producidas: number;
   volumen_total_ml: number;
   estado: EstadoLote;
+  motivo_descarte?: string | null;
   fecha_elaboracion: string;
   updated_at: string;
   formula?: Pick<Formula, 'id' | 'nombre' | 'tipo' | 'pct_notas_salida' | 'pct_notas_corazon' | 'pct_notas_fondo' | 'concentracion_final'>;

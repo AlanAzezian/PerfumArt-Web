@@ -346,3 +346,157 @@ export async function eliminarFormula(idFormula: number): Promise<FormulaActionR
   revalidatePath('/calculadora');
   return { ok: true };
 }
+
+export interface DuplicarFormulaResult {
+  ok: boolean;
+  id?: number;
+  nombre?: string;
+  error?: string;
+}
+
+function escaparRegExp(texto: string): string {
+  return texto.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function calcularSiguienteNombreVersion(
+  nombreOriginal: string,
+  nombresExistentes: string[]
+): string {
+  const limpio = nombreOriginal.trim();
+  const matchBase = limpio.match(/^(.*?)\s+v(\d+)$/i);
+  const base = (matchBase ? matchBase[1] : limpio).trim() || limpio;
+  const versionOriginal = matchBase ? Number.parseInt(matchBase[2], 10) : 1;
+
+  const regexVersion = new RegExp(`^${escaparRegExp(base)}\\s+v(\\d+)$`, 'i');
+  let maxVersion = Number.isFinite(versionOriginal) ? versionOriginal : 1;
+
+  for (const existente of nombresExistentes) {
+    const m = existente.trim().match(regexVersion);
+    if (m) {
+      const v = Number.parseInt(m[1], 10);
+      if (Number.isFinite(v) && v > maxVersion) {
+        maxVersion = v;
+      }
+    }
+  }
+
+  const siguienteVersion = Math.max(2, maxVersion + 1);
+  const sufijo = ` v${siguienteVersion}`;
+  const baseRecortada = base.slice(0, Math.max(1, 120 - sufijo.length)).trim();
+  return `${baseRecortada}${sufijo}`;
+}
+
+export async function duplicarFormulaComoVersion(
+  idFormula: number
+): Promise<DuplicarFormulaResult> {
+  const idParsed = positiveIdSchema.safeParse(idFormula);
+  if (!idParsed.success) {
+    return { ok: false, error: 'Identificador de fórmula inválido.' };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) {
+    return { ok: false, error: 'Sesión expirada. Volvé a iniciar sesión.' };
+  }
+
+  const { data: original, error: errOrig } = await supabase
+    .from('formulas')
+    .select(
+      'id, nombre, tipo, id_familia, pct_notas_salida, pct_notas_corazon, pct_notas_fondo, concentracion_final'
+    )
+    .eq('id', idParsed.data)
+    .eq('user_id', user.id)
+    .maybeSingle();
+
+  if (errOrig) {
+    return {
+      ok: false,
+      error: sanitizarErrorSupabase(errOrig, 'No se pudo obtener la fórmula original.'),
+    };
+  }
+
+  if (!original) {
+    return { ok: false, error: 'Fórmula no encontrada o sin permisos.' };
+  }
+
+  const [{ data: detallesOrig, error: errDet }, { data: todasFormulas }] =
+    await Promise.all([
+      supabase
+        .from('formula_detalle')
+        .select('id_materia_prima, estrato, gramos, porcentaje_en_estrato, porcentaje_total')
+        .eq('id_formula', original.id),
+      supabase.from('formulas').select('nombre').eq('user_id', user.id),
+    ]);
+
+  if (errDet) {
+    return {
+      ok: false,
+      error: sanitizarErrorSupabase(errDet, 'No se pudieron leer los ingredientes de la fórmula.'),
+    };
+  }
+
+  const nombresExistentes = (todasFormulas ?? []).map((f) => f.nombre);
+  const nuevoNombre = calcularSiguienteNombreVersion(original.nombre, nombresExistentes);
+
+  const { data: nuevaFormula, error: errInsert } = await supabase
+    .from('formulas')
+    .insert({
+      user_id: user.id,
+      nombre: nuevoNombre,
+      tipo: original.tipo,
+      id_familia: original.id_familia,
+      pct_notas_salida: original.pct_notas_salida,
+      pct_notas_corazon: original.pct_notas_corazon,
+      pct_notas_fondo: original.pct_notas_fondo,
+      concentracion_final: original.concentracion_final,
+    })
+    .select('id, nombre')
+    .single();
+
+  if (errInsert || !nuevaFormula) {
+    return {
+      ok: false,
+      error: sanitizarErrorSupabase(errInsert, 'No se pudo crear la nueva versión de la fórmula.'),
+    };
+  }
+
+  if (detallesOrig && detallesOrig.length > 0) {
+    const filasCopia = detallesOrig.map((d) => ({
+      id_formula: nuevaFormula.id,
+      id_materia_prima: d.id_materia_prima,
+      estrato: d.estrato,
+      gramos: d.gramos,
+      porcentaje_en_estrato: d.porcentaje_en_estrato,
+      porcentaje_total: d.porcentaje_total,
+    }));
+
+    const { error: errInsertDet } = await supabase
+      .from('formula_detalle')
+      .insert(filasCopia);
+
+    if (errInsertDet) {
+      await supabase
+        .from('formulas')
+        .delete()
+        .eq('id', nuevaFormula.id)
+        .eq('user_id', user.id);
+
+      return {
+        ok: false,
+        error: sanitizarErrorSupabase(
+          errInsertDet,
+          'No se pudieron copiar los ingredientes de la fórmula.'
+        ),
+      };
+    }
+  }
+
+  revalidatePath('/formulacion');
+  revalidatePath('/simulador');
+  revalidatePath('/calculadora');
+
+  return { ok: true, id: nuevaFormula.id, nombre: nuevaFormula.nombre };
+}
