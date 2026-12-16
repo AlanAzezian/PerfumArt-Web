@@ -204,7 +204,7 @@ export function SimuladorClient({
         </div>
 
         <Link
-          href={`/formulacion?editar=${formulaActiva.id}`}
+          href={`/formulacion/${formulaActiva.id}/editar`}
           className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-pa-gold bg-pa-gold-container px-4 py-2 text-xs font-bold text-pa-gold-light transition hover:brightness-110"
         >
           <Pencil className="h-3.5 w-3.5 text-pa-gold" />

@@ -234,7 +234,7 @@ export function DetalleLoteClient({
     }
 
     await refreshData();
-    router.push(`/formulacion?editar=${res.id}`);
+    router.push(`/formulacion/${res.id}/editar`);
   };
 
   const handleInsertarFechaHoy = () => {

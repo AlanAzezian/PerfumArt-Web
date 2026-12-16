@@ -1,43 +1,35 @@
 'use client';
 
-import { Suspense } from 'react';
-import { useSearchParams } from 'next/navigation';
-import type { TipoFormulacion } from '@/types/database';
-import { usePerfumArtData } from '@/components/providers/PerfumArtDataProvider';
-import { FormulacionClient } from '@/components/formulacion/FormulacionClient';
+import { Suspense, useEffect } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { BibliotecaFormulasClient } from '@/components/formulacion/BibliotecaFormulasClient';
 import AppSectionLoading from '@/app/(app)/loading';
 
-function FormulacionContent() {
+function FormulacionBibliotecaContent() {
+  const router = useRouter();
   const searchParams = useSearchParams();
-  const { familiasOlfativas, materiasPrimas, formulas } = usePerfumArtData();
 
   const editarParam = searchParams.get('editar');
-  const tipoParam = searchParams.get('tipo');
-
   const idEditarNum = editarParam ? Number(editarParam) : NaN;
-  const formulaEditarInicial = Number.isInteger(idEditarNum)
-    ? formulas.find((f) => f.id === idEditarNum) ?? null
-    : null;
+  const redirigirAEditar = Number.isInteger(idEditarNum) && idEditarNum > 0;
 
-  const tipoInicial: TipoFormulacion =
-    tipoParam?.toUpperCase() === 'ACORDE' ? 'ACORDE' : 'PERFUME';
+  useEffect(() => {
+    if (redirigirAEditar) {
+      router.replace(`/formulacion/${idEditarNum}/editar`);
+    }
+  }, [redirigirAEditar, idEditarNum, router]);
 
-  return (
-    <FormulacionClient
-      key={`${formulaEditarInicial?.id ?? 'new'}-${tipoInicial}`}
-      familias={familiasOlfativas}
-      materiasPrimas={materiasPrimas}
-      formulasGuardadas={formulas}
-      tipoInicial={tipoInicial}
-      formulaEditarInicial={formulaEditarInicial}
-    />
-  );
+  if (redirigirAEditar) {
+    return <AppSectionLoading />;
+  }
+
+  return <BibliotecaFormulasClient />;
 }
 
 export default function FormulacionPage() {
   return (
     <Suspense fallback={<AppSectionLoading />}>
-      <FormulacionContent />
+      <FormulacionBibliotecaContent />
     </Suspense>
   );
 }

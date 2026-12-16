@@ -12,10 +12,11 @@ function CalculadoraContent() {
 
   const formulaParam = searchParams.get('formula');
   const idNum = formulaParam ? Number(formulaParam) : NaN;
-  const idInicial = Number.isInteger(idNum) ? idNum : null;
+  const idInicial = Number.isInteger(idNum) && idNum > 0 ? idNum : null;
 
   return (
     <CalculadoraClient
+      key={idInicial ?? 'default'}
       formulas={formulas}
       materiasPrimas={materiasPrimas}
       idInicial={idInicial}

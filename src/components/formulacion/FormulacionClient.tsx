@@ -2,7 +2,9 @@
 
 import { useMemo, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
+  ArrowLeft,
   ChevronDown,
   ChevronUp,
   FlaskConical,
@@ -13,7 +15,6 @@ import {
   Save,
   Scale,
   Trash2,
-  X,
 } from 'lucide-react';
 import type {
   EstratoPiramide,
@@ -82,6 +83,7 @@ export function FormulacionClient({
   tipoInicial,
   formulaEditarInicial,
 }: FormulacionClientProps) {
+  const router = useRouter();
   const { refreshData } = usePerfumArtData();
 
   const mapaMP = useMemo(() => {
@@ -277,20 +279,6 @@ export function FormulacionClient({
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const resetearFormulario = () => {
-    setIdEditando(null);
-    setNombre('');
-    setPctSalidaStr('15');
-    setPctCorazonStr('20');
-    setPctFondoStr('65');
-    setConcentracionObjetivo(20);
-    setNotas('');
-    setTags([]);
-    setIngredientes([]);
-    setGramosInput('');
-    setError(null);
-  };
-
   const handleAgregarIngrediente = () => {
     setError(null);
     if (!mpSeleccionada) {
@@ -403,14 +391,8 @@ export function FormulacionClient({
       return;
     }
 
-    const etiqueta = esAcorde ? 'Acorde' : 'Perfume';
-    mostrarToast(
-      idEditando !== null
-        ? `✓ ${etiqueta} "${capitalizarNombre(nombre)}" actualizado con éxito`
-        : `✓ ${etiqueta} "${capitalizarNombre(nombre)}" guardado con éxito`
-    );
-    resetearFormulario();
-    void refreshData();
+    await refreshData();
+    router.push('/formulacion');
   };
 
   return (
@@ -426,30 +408,37 @@ export function FormulacionClient({
       )}
 
       {/* Cabecera */}
-      <header className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <p className="pa-overline">
-            {esAcorde ? 'BLOQUE AROMÁTICO · SUBMEZCLA' : 'FRAGANCIA COMPLETA'}
-          </p>
-          <h1 className="mt-1 font-serif text-3xl font-bold text-pa-text">
-            {idEditando !== null
-              ? `Editar ${esAcorde ? 'Acorde' : 'Perfume'}`
-              : esAcorde
-                ? 'Nuevo Acorde'
-                : 'Nuevo Perfume'}
-          </h1>
+      <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div className="flex items-start gap-3">
+          <Link
+            href="/formulacion"
+            className="mt-1 flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-pa-border bg-pa-surface text-pa-text-2 transition hover:border-pa-gold hover:text-pa-gold"
+            aria-label="Volver a Fórmulas"
+            title="Volver a Fórmulas"
+          >
+            <ArrowLeft className="h-5 w-5" />
+          </Link>
+          <div>
+            <p className="pa-overline">
+              {esAcorde ? 'BLOQUE AROMÁTICO · SUBMEZCLA' : 'FRAGANCIA COMPLETA'}
+            </p>
+            <h1 className="mt-1 font-serif text-3xl font-bold text-pa-text">
+              {idEditando !== null
+                ? `Editar ${esAcorde ? 'Acorde' : 'Perfume'}`
+                : esAcorde
+                  ? 'Nuevo Acorde'
+                  : 'Nuevo Perfume'}
+            </h1>
+          </div>
         </div>
 
-        {idEditando !== null && (
-          <button
-            type="button"
-            onClick={resetearFormulario}
-            className="pa-btn-outline inline-flex items-center gap-1.5 self-start px-3.5 py-2 text-xs sm:self-auto"
-          >
-            <X className="h-3.5 w-3.5" />
-            Cancelar edición
-          </button>
-        )}
+        <Link
+          href="/formulacion"
+          className="pa-btn-outline inline-flex items-center gap-1.5 self-start px-3.5 py-2 text-xs font-bold sm:self-auto"
+        >
+          <ArrowLeft className="h-3.5 w-3.5 text-pa-gold" />
+          Volver a Fórmulas
+        </Link>
       </header>
 
       {/* Selector de tipo de formulación (limpio, sin badges innecesarios) */}
