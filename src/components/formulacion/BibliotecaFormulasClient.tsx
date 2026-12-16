@@ -1,19 +1,20 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   AlertTriangle,
   Calculator,
   Check,
-  CopyPlus,
+  Compass,
+  Copy,
   FlaskConical,
-  Layers,
+  MoreVertical,
   Pencil,
   Plus,
-  Radar,
   Search,
+  SlidersHorizontal,
   Trash2,
   X,
 } from 'lucide-react';
@@ -55,9 +56,11 @@ export function BibliotecaFormulasClient() {
   const [filtroTipo, setFiltroTipo] = useState<FiltroTipo>('TODOS');
   const [filtroFamiliaId, setFiltroFamiliaId] = useState<string>('TODAS');
   const [tagFiltro, setTagFiltro] = useState<string | null>(null);
+  const [filtrosAbiertos, setFiltrosAbiertos] = useState(false);
 
-  // Modales y acciones
-  const [modalNuevaAbierto, setModalNuevaAbierto] = useState(false);
+  // Menú contextual por tarjeta y modal de eliminación
+  const [menuAbiertoId, setMenuAbiertoId] = useState<number | null>(null);
+  const menuContenedorRef = useRef<HTMLDivElement | null>(null);
   const [formulaAEliminar, setFormulaAEliminar] = useState<FormulaCompleta | null>(null);
   const [eliminando, setEliminando] = useState(false);
   const [errorEliminar, setErrorEliminar] = useState<string | null>(null);
@@ -71,12 +74,27 @@ export function BibliotecaFormulasClient() {
     }, 3500);
   };
 
-  // Cerrar modales con Escape
+  // Cerrar menú flotante al hacer clic fuera
   useEffect(() => {
-    if (!modalNuevaAbierto && !formulaAEliminar) return;
+    if (menuAbiertoId === null) return;
+    const onMouseDown = (e: MouseEvent) => {
+      if (
+        menuContenedorRef.current &&
+        !menuContenedorRef.current.contains(e.target as Node)
+      ) {
+        setMenuAbiertoId(null);
+      }
+    };
+    document.addEventListener('mousedown', onMouseDown);
+    return () => document.removeEventListener('mousedown', onMouseDown);
+  }, [menuAbiertoId]);
+
+  // Cerrar menú flotante o modal de eliminación con Escape
+  useEffect(() => {
+    if (menuAbiertoId === null && !formulaAEliminar) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        if (modalNuevaAbierto) setModalNuevaAbierto(false);
+        if (menuAbiertoId !== null) setMenuAbiertoId(null);
         if (formulaAEliminar && !eliminando) {
           setFormulaAEliminar(null);
           setErrorEliminar(null);
@@ -85,7 +103,7 @@ export function BibliotecaFormulasClient() {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [modalNuevaAbierto, formulaAEliminar, eliminando]);
+  }, [menuAbiertoId, formulaAEliminar, eliminando]);
 
   const mapaMP = useMemo(() => {
     const map = new Map<number, MateriaPrima>();
@@ -108,7 +126,7 @@ export function BibliotecaFormulasClient() {
     return map;
   }, [lotes]);
 
-  // Métricas de cabecera
+  // Resumen inline de cabecera
   const metricas = useMemo(() => {
     let perfumes = 0;
     let acordes = 0;
@@ -162,11 +180,13 @@ export function BibliotecaFormulasClient() {
     });
   }, [formulas, busqueda, filtroTipo, filtroFamiliaId, tagFiltro, mapaMP, mapaFamilias]);
 
+  const filtrosPanelActivos =
+    (filtroTipo !== 'TODOS' ? 1 : 0) +
+    (filtroFamiliaId !== 'TODAS' ? 1 : 0) +
+    (tagFiltro !== null ? 1 : 0);
+
   const hayFiltrosActivos =
-    busqueda.trim().length > 0 ||
-    filtroTipo !== 'TODOS' ||
-    filtroFamiliaId !== 'TODAS' ||
-    tagFiltro !== null;
+    busqueda.trim().length > 0 || filtrosPanelActivos > 0;
 
   const limpiarFiltros = () => {
     setBusqueda('');
@@ -177,6 +197,7 @@ export function BibliotecaFormulasClient() {
 
   const handleDuplicar = async (formula: FormulaCompleta) => {
     if (idDuplicando !== null) return;
+    setMenuAbiertoId(null);
     setIdDuplicando(formula.id);
     const res = await duplicarFormulaComoVersion(formula.id);
     if (!res.ok || !res.id) {
@@ -207,7 +228,7 @@ export function BibliotecaFormulasClient() {
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       {/* Toast flotante */}
       {toast && (
         <div
@@ -222,168 +243,231 @@ export function BibliotecaFormulasClient() {
         </div>
       )}
 
-      {/* Cabecera */}
-      <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-        <div>
-          <p className="pa-overline">ATELIER DE CREACIÓN · BIBLIOTECA</p>
-          <h1 className="mt-1 font-serif text-3xl font-bold text-pa-text">
-            Fórmulas y Acordes
+      {/* 1. Cabecera minimalista */}
+      <header className="space-y-1">
+        <p className="pa-overline">ATELIER DE CREACIÓN · BIBLIOTECA</p>
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+          <h1 className="font-serif text-3xl font-bold tracking-tight text-pa-text sm:text-4xl">
+            Fórmulas
           </h1>
-          <p className="mt-1.5 text-sm text-pa-text-2">
-            <strong className="text-pa-text">{metricas.total}</strong>{' '}
-            {metricas.total === 1 ? 'creación' : 'creaciones'} ·{' '}
-            <strong className="text-pa-gold-light">{metricas.perfumes}</strong>{' '}
-            {metricas.perfumes === 1 ? 'Perfume' : 'Perfumes'} ·{' '}
-            <strong className="text-[#C4B5FD]">{metricas.acordes}</strong>{' '}
+          <p className="text-xs font-medium text-pa-text-2 tabular-nums">
+            <span className="font-semibold text-[#E5C158]">{metricas.perfumes}</span>{' '}
+            {metricas.perfumes === 1 ? 'Perfume' : 'Perfumes'}
+            <span className="mx-1.5 text-pa-hint">·</span>
+            <span className="font-semibold text-[#C4B5FD]">{metricas.acordes}</span>{' '}
             {metricas.acordes === 1 ? 'Acorde' : 'Acordes'}
           </p>
         </div>
-
-        <button
-          type="button"
-          onClick={() => setModalNuevaAbierto(true)}
-          className="pa-btn-primary inline-flex items-center justify-center gap-2 px-5 py-3 text-sm"
-        >
-          <Plus className="h-4 w-4" />
-          Nueva Fórmula
-        </button>
       </header>
 
-      {/* Buscador inteligente (0 ms en memoria) */}
-      <div className="relative">
-        <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-pa-gold-muted" />
-        <input
-          type="search"
-          value={busqueda}
-          onChange={(e) => setBusqueda(e.target.value)}
-          placeholder="Buscar por nombre, notas, #palabras clave o ingredientes (ej: mar, bergamota)..."
-          className="pa-input w-full py-3 pl-11 pr-10 text-sm"
-          aria-label="Buscar fórmulas y acordes"
-        />
-        {busqueda && (
-          <button
-            type="button"
-            onClick={() => setBusqueda('')}
-            className="absolute right-3 top-1/2 -translate-y-1/2 rounded-lg p-1 text-pa-text-2 hover:bg-pa-surface hover:text-pa-text"
-            aria-label="Limpiar búsqueda"
+      {/* 2. Barra de herramientas principal unificada */}
+      <div className="space-y-2.5">
+        <div className="flex flex-col gap-2.5 md:flex-row md:items-center">
+          {/* Izquierda: buscador pill + botón de filtros integrado */}
+          <div className="relative flex-1">
+            <Search className="pointer-events-none absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-pa-gold-muted" />
+            <input
+              type="search"
+              value={busqueda}
+              onChange={(e) => setBusqueda(e.target.value)}
+              placeholder="Buscar por nombre, nota, ingrediente o tag..."
+              className="pa-input w-full rounded-full py-2.5 pl-11 pr-20 text-sm"
+              aria-label="Buscar fórmulas y acordes"
+            />
+            <div className="absolute right-2 top-1/2 flex -translate-y-1/2 items-center gap-1">
+              {busqueda && (
+                <button
+                  type="button"
+                  onClick={() => setBusqueda('')}
+                  className="flex h-7 w-7 items-center justify-center rounded-full text-pa-text-2 transition hover:bg-pa-surface hover:text-pa-text"
+                  aria-label="Limpiar búsqueda"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setFiltrosAbiertos((prev) => !prev)}
+                aria-expanded={filtrosAbiertos}
+                aria-controls="panel-filtros-biblioteca"
+                title="Mostrar u ocultar filtros"
+                aria-label="Mostrar u ocultar filtros"
+                className={`relative flex h-8 w-8 items-center justify-center rounded-full border transition ${
+                  filtrosAbiertos || filtrosPanelActivos > 0
+                    ? 'border-[#D4AF37]/70 bg-[#D4AF37]/15 text-[#E5C158]'
+                    : 'border-transparent text-pa-text-2 hover:border-[#362850] hover:bg-[#1E162D] hover:text-pa-text'
+                }`}
+              >
+                <SlidersHorizontal className="h-4 w-4" />
+                {filtrosPanelActivos > 0 && (
+                  <span
+                    className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full border border-[#120C1C] bg-[#D4AF37]"
+                    aria-hidden="true"
+                  />
+                )}
+              </button>
+            </div>
+          </div>
+
+          {/* Derecha: accesos directos a + Perfume y + Acorde */}
+          <div className="flex shrink-0 items-center gap-2">
+            <Link
+              href="/formulacion/nueva?tipo=PERFUME"
+              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-full bg-[#D4AF37] px-4 py-2.5 text-xs font-semibold text-[#120C1C] shadow-sm transition hover:brightness-110 active:scale-[0.99] md:flex-initial"
+            >
+              <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
+              Perfume
+            </Link>
+            <Link
+              href="/formulacion/nueva?tipo=ACORDE"
+              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-full border border-[#362850] bg-[#1E162D] px-4 py-2.5 text-xs font-semibold text-pa-text transition hover:border-[#D4AF37]/60 hover:text-[#E5C158] md:flex-initial"
+            >
+              <Plus className="h-3.5 w-3.5 text-[#D4AF37]" />
+              Acorde
+            </Link>
+          </div>
+        </div>
+
+        {/* Panel desplegable de filtros (cerrado por defecto) */}
+        {filtrosAbiertos && (
+          <div
+            id="panel-filtros-biblioteca"
+            className="space-y-3 rounded-2xl border border-[#362850] bg-[#1E162D] p-3.5 shadow-lg"
           >
-            <X className="h-4 w-4" />
-          </button>
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              {/* Chips de tipo */}
+              <div className="flex flex-wrap items-center gap-1.5">
+                {FILTROS_TIPO.map((f) => {
+                  const activo = filtroTipo === f.id;
+                  return (
+                    <button
+                      key={f.id}
+                      type="button"
+                      onClick={() => setFiltroTipo(f.id)}
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold transition ${
+                        activo
+                          ? 'border-[#D4AF37]/70 bg-[#D4AF37]/15 text-[#E5C158]'
+                          : 'border-[#362850] bg-[#161024] text-pa-text-2 hover:border-[#4B396E] hover:text-pa-text'
+                      }`}
+                    >
+                      {activo && <Check className="h-3 w-3 text-[#D4AF37]" />}
+                      {f.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Selector de Familia Olfativa + Limpiar filtros */}
+              <div className="flex flex-wrap items-center gap-2">
+                <label
+                  htmlFor="filtro-familia-biblioteca"
+                  className="shrink-0 text-[10px] font-bold uppercase tracking-wider text-pa-hint"
+                >
+                  Familia
+                </label>
+                <select
+                  id="filtro-familia-biblioteca"
+                  value={filtroFamiliaId}
+                  onChange={(e) => setFiltroFamiliaId(e.target.value)}
+                  className="pa-input rounded-lg px-2.5 py-1.5 text-xs font-semibold"
+                >
+                  <option value="TODAS">Todas las familias</option>
+                  {familiasOlfativas.map((fam) => (
+                    <option key={fam.id} value={fam.id}>
+                      {fam.nombre}
+                    </option>
+                  ))}
+                </select>
+
+                {hayFiltrosActivos && (
+                  <button
+                    type="button"
+                    onClick={limpiarFiltros}
+                    className="inline-flex items-center gap-1 rounded-full border border-[#362850] bg-[#161024] px-3 py-1.5 text-[11px] font-semibold text-pa-text-2 transition hover:border-[#D4AF37]/60 hover:text-[#E5C158]"
+                  >
+                    <X className="h-3 w-3" />
+                    Limpiar filtros
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Chips rápidos de palabras clave (tags) */}
+            {tagsDisponibles.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5 border-t border-[#362850]/70 pt-2.5">
+                <span className="mr-1 text-[10px] font-bold uppercase tracking-wider text-pa-hint">
+                  Tags:
+                </span>
+                {tagsDisponibles.map((tag) => {
+                  const activo =
+                    tagFiltro !== null &&
+                    normalizarTextoBusqueda(tagFiltro) === normalizarTextoBusqueda(tag);
+                  return (
+                    <button
+                      key={tag}
+                      type="button"
+                      onClick={() => setTagFiltro(activo ? null : tag)}
+                      className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition ${
+                        activo
+                          ? 'border-[#D4AF37]/70 bg-[#D4AF37]/15 text-[#E5C158]'
+                          : 'border-[#362850] bg-[#161024] text-[#C4B8D9] hover:border-[#D4AF37]/50 hover:text-[#E5C158]'
+                      }`}
+                    >
+                      #{tag}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         )}
       </div>
 
-      {/* Filtros de tipo + selector de familia olfativa */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="flex flex-wrap items-center gap-2">
-          {FILTROS_TIPO.map((f) => {
-            const activo = filtroTipo === f.id;
-            return (
-              <button
-                key={f.id}
-                type="button"
-                onClick={() => setFiltroTipo(f.id)}
-                className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-semibold transition ${
-                  activo
-                    ? 'border-pa-gold bg-pa-gold-container text-pa-gold-light'
-                    : 'border-pa-border bg-pa-surface text-pa-text-2 hover:border-pa-outline hover:text-pa-text'
-                }`}
-              >
-                {activo && <Check className="h-3.5 w-3.5 text-pa-gold" />}
-                {f.label}
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="flex items-center gap-2">
-          <label
-            htmlFor="filtro-familia-biblioteca"
-            className="shrink-0 text-[11px] font-semibold uppercase tracking-wider text-pa-hint"
-          >
-            Familia:
-          </label>
-          <select
-            id="filtro-familia-biblioteca"
-            value={filtroFamiliaId}
-            onChange={(e) => setFiltroFamiliaId(e.target.value)}
-            className="pa-input px-3 py-1.5 text-xs font-semibold"
-          >
-            <option value="TODAS">Todas las familias</option>
-            {familiasOlfativas.map((fam) => (
-              <option key={fam.id} value={fam.id}>
-                {fam.nombre}
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
-
-      {/* Fila compacta opcional de palabras clave del usuario */}
-      {tagsDisponibles.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="mr-1 text-[10px] font-bold uppercase tracking-wider text-pa-hint">
-            Tus tags:
-          </span>
-          {tagsDisponibles.map((tag) => {
-            const activo =
-              tagFiltro !== null &&
-              normalizarTextoBusqueda(tagFiltro) === normalizarTextoBusqueda(tag);
-            return (
-              <button
-                key={tag}
-                type="button"
-                onClick={() => setTagFiltro(activo ? null : tag)}
-                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
-                  activo
-                    ? 'border-pa-gold bg-pa-gold-container text-pa-gold-light'
-                    : 'border-[#453663] bg-[#2A213D]/80 text-[#C4B8D9] hover:border-pa-gold-muted hover:text-[#E5C378]'
-                }`}
-              >
-                #{tag}
-              </button>
-            );
-          })}
-        </div>
-      )}
-
-      {/* Listado o Estado vacío */}
+      {/* 3. Grilla de Tarjetas Compactas o Estado vacío */}
       {formulasFiltradas.length === 0 ? (
-        <div className="pa-card flex flex-col items-center justify-center px-6 py-14 text-center">
-          <div className="flex h-14 w-14 items-center justify-center rounded-2xl bg-pa-gold-container text-pa-gold">
-            <FlaskConical className="h-7 w-7" />
+        <div className="flex flex-col items-center justify-center rounded-2xl border border-[#362850] bg-[#1E162D] px-6 py-12 text-center">
+          <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-[#D4AF37]/30 bg-[#D4AF37]/10 text-[#D4AF37]">
+            <FlaskConical className="h-6 w-6" />
           </div>
-          <h2 className="mt-4 font-serif text-2xl font-bold text-pa-text">
+          <h2 className="mt-3.5 font-serif text-xl font-bold text-pa-text">
             {formulas.length === 0
               ? 'Tu biblioteca aún está vacía'
               : 'No se encontraron fórmulas con esos filtros'}
           </h2>
-          <p className="mt-1.5 max-w-md text-sm text-pa-text-2">
+          <p className="mt-1 max-w-md text-xs leading-relaxed text-pa-text-2 sm:text-sm">
             {formulas.length === 0
               ? 'Diseñá tu primer Perfume o Acorde Aromático para simular su pirámide olfativa y calcular lotes de producción.'
-              : 'Probá limpiar los filtros o buscar por el nombre, notas o ingredientes de otra creación.'}
+              : 'Probá limpiar los filtros o buscar por el nombre, notas, tags o ingredientes de otra creación.'}
           </p>
-          <div className="mt-5 flex flex-wrap items-center justify-center gap-3">
+          <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
             {hayFiltrosActivos && formulas.length > 0 && (
               <button
                 type="button"
                 onClick={limpiarFiltros}
-                className="pa-btn-outline px-4 py-2.5 text-xs font-bold"
+                className="inline-flex items-center gap-1.5 rounded-full border border-[#362850] bg-[#161024] px-4 py-2 text-xs font-semibold text-pa-text-2 transition hover:border-[#D4AF37]/60 hover:text-[#E5C158]"
               >
+                <X className="h-3.5 w-3.5" />
                 Limpiar filtros
               </button>
             )}
-            <button
-              type="button"
-              onClick={() => setModalNuevaAbierto(true)}
-              className="pa-btn-primary inline-flex items-center gap-2 px-5 py-2.5 text-sm"
+            <Link
+              href="/formulacion/nueva?tipo=PERFUME"
+              className="inline-flex items-center gap-1.5 rounded-full bg-[#D4AF37] px-4 py-2 text-xs font-semibold text-[#120C1C] transition hover:brightness-110"
             >
-              <Plus className="h-4 w-4" />
-              {formulas.length === 0 ? 'Crear mi primera fórmula' : 'Nueva Fórmula'}
-            </button>
+              <Plus className="h-3.5 w-3.5 stroke-[2.5]" />
+              Perfume
+            </Link>
+            <Link
+              href="/formulacion/nueva?tipo=ACORDE"
+              className="inline-flex items-center gap-1.5 rounded-full border border-[#362850] bg-[#1E162D] px-4 py-2 text-xs font-semibold text-pa-text transition hover:border-[#D4AF37]/60 hover:text-[#E5C158]"
+            >
+              <Plus className="h-3.5 w-3.5 text-[#D4AF37]" />
+              Acorde
+            </Link>
           </div>
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
           {formulasFiltradas.map((f) => {
             const esAcorde = f.tipo === 'ACORDE';
             const familiaNombre = mapaFamilias.get(f.id_familia) ?? 'Sin familia';
@@ -392,55 +476,63 @@ export function BibliotecaFormulasClient() {
             const pctF = Number(f.pct_notas_fondo) || 0;
             const conc = Number(f.concentracion_final) || 20;
             const catConc = obtenerCategoriaConcentracion(conc);
-            const totalGramos = f.detalles.reduce((sum, d) => sum + Number(d.gramos), 0);
             const cantLotes = lotesPorFormula.get(f.id) ?? 0;
             const notasLimpias = (f.notas ?? '').trim();
             const tagsList = Array.isArray(f.tags) ? f.tags : [];
             const duplicandoEsta = idDuplicando === f.id;
+            const menuAbierto = menuAbiertoId === f.id;
+            const nombreFormateado = capitalizarNombre(f.nombre);
 
             return (
               <article
                 key={f.id}
-                className="pa-card flex flex-col justify-between p-5 transition hover:border-pa-gold-muted hover:shadow-lg"
+                role="button"
+                tabIndex={0}
+                onClick={() => router.push(`/simulador?formula=${f.id}`)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    router.push(`/simulador?formula=${f.id}`);
+                  }
+                }}
+                aria-label={`Abrir ${nombreFormateado} en el Simulador`}
+                className={`group relative flex cursor-pointer items-center justify-between gap-3.5 rounded-2xl border border-[#362850] bg-[#1E162D] p-4 transition hover:border-[#4B396E] focus:outline-none focus-visible:border-[#D4AF37] ${
+                  menuAbierto ? 'z-20 border-[#4B396E]' : 'z-0'
+                }`}
               >
-                <div className="space-y-3.5">
-                  {/* Cabecera de tarjeta */}
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span
-                          className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider ${
-                            esAcorde
-                              ? 'border-[#5E498C] bg-[#2D2246] text-[#C4B5FD]'
-                              : 'border-pa-gold-muted bg-pa-gold-container text-pa-gold-light'
-                          }`}
-                        >
-                          {esAcorde ? (
-                            <Layers className="h-3 w-3" />
-                          ) : (
-                            <FlaskConical className="h-3 w-3" />
-                          )}
-                          {esAcorde ? 'Acorde' : 'Perfume'}
-                        </span>
-                        <span className="rounded-full border border-pa-border bg-pa-surface-2 px-2.5 py-0.5 text-[10px] font-semibold text-pa-text-2">
-                          {familiaNombre}
-                        </span>
-                      </div>
+                {/* Zona Izquierda: identidad, balance piramidal y detalle discreto */}
+                <div className="min-w-0 flex-1 space-y-2">
+                  <h2 className="truncate font-serif text-lg font-semibold leading-snug text-pa-text transition group-hover:text-[#F5E6B8]">
+                    {nombreFormateado}
+                  </h2>
 
-                      <h2 className="mt-2 truncate font-serif text-xl font-bold text-pa-text">
-                        {capitalizarNombre(f.nombre)}
-                      </h2>
-                    </div>
-
-                    <span className="shrink-0 rounded-full border border-pa-border bg-pa-surface-2 px-2.5 py-1 text-[11px] font-bold text-pa-gold-light">
-                      {esAcorde ? '100% Base' : `${catConc.codigo} ${conc.toFixed(0)}%`}
+                  {/* Subtítulo compacto en una sola línea */}
+                  <div className="flex items-center gap-1.5 overflow-hidden text-xs text-pa-text-2">
+                    <span
+                      className={`shrink-0 rounded-md border px-1.5 py-0.5 text-[10px] font-bold tracking-wide ${
+                        esAcorde
+                          ? 'border-[#5E498C] bg-[#2D2246] text-[#C4B5FD]'
+                          : 'border-[#D4AF37]/40 bg-[#D4AF37]/12 text-[#E5C158]'
+                      }`}
+                    >
+                      {esAcorde ? 'Acorde 100%' : `${catConc.codigo} ${conc.toFixed(0)}%`}
+                    </span>
+                    <span className="truncate font-medium text-pa-text-2">
+                      {familiaNombre}
+                    </span>
+                    <span className="shrink-0 text-pa-hint">·</span>
+                    <span className="shrink-0 text-[11px] text-pa-hint tabular-nums">
+                      {f.detalles.length} ins.
+                      {cantLotes > 0
+                        ? ` · ${cantLotes} ${cantLotes === 1 ? 'lote' : 'lotes'}`
+                        : ''}
                     </span>
                   </div>
 
-                  {/* Resumen técnico: Mini barra proporcional pirámide + datos clave */}
-                  <div className="space-y-2">
+                  {/* Micro-barra proporcional de pirámide + porcentajes compactos */}
+                  <div className="flex items-center gap-2.5">
                     <div
-                      className="flex h-2 w-full overflow-hidden rounded-full bg-pa-surface-2"
+                      className="flex h-1.5 flex-1 overflow-hidden rounded-full bg-[#161024]"
                       aria-label={`Pirámide: Salida ${pctS.toFixed(0)}%, Corazón ${pctC.toFixed(0)}%, Fondo ${pctF.toFixed(0)}%`}
                     >
                       {pctS > 0 && (
@@ -459,195 +551,139 @@ export function BibliotecaFormulasClient() {
                       )}
                       {pctF > 0 && (
                         <div
-                          className="h-full bg-pa-gold"
+                          className="h-full bg-[#D4AF37]"
                           style={{ width: `${pctF}%` }}
                           title={`Fondo ${pctF.toFixed(0)}%`}
                         />
                       )}
                     </div>
-
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-pa-text-2 tabular-nums">
-                      <span>
-                        <span className="font-semibold text-[#FACC15]">S {pctS.toFixed(0)}%</span>
-                        {' / '}
-                        <span className="font-semibold text-[#F59E0B]">C {pctC.toFixed(0)}%</span>
-                        {' / '}
-                        <span className="font-semibold text-pa-gold-light">F {pctF.toFixed(0)}%</span>
-                      </span>
-                      <span>
-                        <strong className="text-pa-text">{totalGramos.toFixed(1)} g</strong>
-                        {' · '}
-                        {f.detalles.length}{' '}
-                        {f.detalles.length === 1 ? 'ingrediente' : 'ingredientes'}
-                        {' · '}
-                        <span className={cantLotes > 0 ? 'font-semibold text-pa-gold-light' : 'text-pa-hint'}>
-                          {cantLotes === 0
-                            ? 'Sin lotes'
-                            : `${cantLotes} ${cantLotes === 1 ? 'lote' : 'lotes'}`}
-                        </span>
-                      </span>
-                    </div>
+                    <span className="shrink-0 text-[11px] font-medium text-pa-text-2 tabular-nums">
+                      {pctS.toFixed(0)} / {pctC.toFixed(0)} / {pctF.toFixed(0)}%
+                    </span>
                   </div>
 
-                  {/* Bitácora discreta (máx 1 línea de notas + hasta 3 chips de tags) */}
-                  {(notasLimpias || tagsList.length > 0) && (
-                    <div className="space-y-1.5 border-t border-pa-border/50 pt-2.5">
-                      {notasLimpias && (
-                        <p className="truncate text-xs text-pa-hint">{notasLimpias}</p>
-                      )}
-                      {tagsList.length > 0 && (
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          {tagsList.slice(0, 3).map((tag) => (
+                  {/* Opcional discreto: máx. 1 renglón (hasta 2 tags o 1 línea de notas) */}
+                  {(tagsList.length > 0 || notasLimpias) && (
+                    <div className="flex items-center gap-1.5 overflow-hidden pt-0.5">
+                      {tagsList.length > 0 ? (
+                        <>
+                          {tagsList.slice(0, 2).map((tag) => (
                             <span
                               key={tag}
-                              className="rounded-full border border-[#453663] bg-[#2A213D] px-2 py-0.5 text-[10px] font-medium text-[#E5C378]"
+                              className="shrink-0 rounded-full border border-[#362850] bg-[#161024] px-2 py-0.5 text-[10px] font-medium text-[#E5C378]"
                             >
                               #{tag}
                             </span>
                           ))}
-                          {tagsList.length > 3 && (
-                            <span className="text-[10px] font-semibold text-pa-hint">
-                              +{tagsList.length - 3}
+                          {tagsList.length > 2 && (
+                            <span className="shrink-0 text-[10px] font-semibold text-pa-hint">
+                              +{tagsList.length - 2}
                             </span>
                           )}
-                        </div>
+                        </>
+                      ) : (
+                        <p className="truncate text-[11px] text-pa-hint">
+                          {notasLimpias}
+                        </p>
                       )}
                     </div>
                   )}
                 </div>
 
-                {/* Acciones rápidas */}
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-pa-border pt-3.5">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <Link
-                      href={`/simulador?formula=${f.id}`}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-pa-border bg-pa-surface-2 px-3 py-1.5 text-xs font-semibold text-pa-text transition hover:border-pa-gold-muted hover:text-pa-gold-light"
-                    >
-                      <Radar className="h-3.5 w-3.5 text-pa-gold" />
-                      Simular
-                    </Link>
+                {/* Zona Derecha: grilla compacta 2×2 de acciones rápidas por ícono */}
+                <div
+                  className="grid shrink-0 grid-cols-2 gap-1.5"
+                  onClick={(e) => e.stopPropagation()}
+                  onKeyDown={(e) => e.stopPropagation()}
+                >
+                  <Link
+                    href={`/formulacion/${f.id}/editar`}
+                    title="Editar fórmula"
+                    aria-label={`Editar ${nombreFormateado}`}
+                    className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#362850] bg-[#161024] text-pa-text-2 transition hover:border-[#D4AF37]/60 hover:text-[#E5C158]"
+                  >
+                    <Pencil className="h-4 w-4" />
+                  </Link>
 
-                    <Link
-                      href={`/calculadora?formula=${f.id}`}
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-pa-gold-muted/60 bg-pa-gold-container/70 px-3 py-1.5 text-xs font-semibold text-pa-gold-light transition hover:border-pa-gold hover:bg-pa-gold-container"
-                    >
-                      <Calculator className="h-3.5 w-3.5 text-pa-gold" />
-                      Calcular Lote
-                    </Link>
-                  </div>
+                  <Link
+                    href={`/simulador?formula=${f.id}`}
+                    title="Abrir en Simulador"
+                    aria-label={`Simular ${nombreFormateado}`}
+                    className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#362850] bg-[#161024] text-pa-text-2 transition hover:border-[#D4AF37]/60 hover:text-[#E5C158]"
+                  >
+                    <Compass className="h-4 w-4" />
+                  </Link>
 
-                  <div className="flex items-center gap-1">
-                    <Link
-                      href={`/formulacion/${f.id}/editar`}
-                      title="Editar fórmula"
-                      aria-label={`Editar ${f.nombre}`}
-                      className="flex h-8 w-8 items-center justify-center rounded-xl border border-pa-border bg-pa-surface-2 text-pa-text-2 transition hover:border-pa-gold-muted hover:text-pa-gold"
-                    >
-                      <Pencil className="h-3.5 w-3.5" />
-                    </Link>
+                  <Link
+                    href={`/calculadora?formula=${f.id}`}
+                    title="Calcular lote"
+                    aria-label={`Calcular lote de ${nombreFormateado}`}
+                    className="flex h-9 w-9 items-center justify-center rounded-lg border border-[#362850] bg-[#161024] text-pa-text-2 transition hover:border-[#D4AF37]/60 hover:text-[#E5C158]"
+                  >
+                    <Calculator className="h-4 w-4" />
+                  </Link>
 
+                  <div
+                    className="relative"
+                    ref={menuAbierto ? menuContenedorRef : undefined}
+                  >
                     <button
                       type="button"
-                      disabled={idDuplicando !== null}
-                      onClick={() => handleDuplicar(f)}
-                      title="Duplicar como nueva versión (v2)"
-                      aria-label={`Duplicar ${f.nombre} como nueva versión`}
-                      className="flex h-8 w-8 items-center justify-center rounded-xl border border-pa-border bg-pa-surface-2 text-pa-text-2 transition hover:border-pa-gold-muted hover:text-pa-gold disabled:opacity-40"
+                      onClick={() =>
+                        setMenuAbiertoId((prev) => (prev === f.id ? null : f.id))
+                      }
+                      aria-haspopup="menu"
+                      aria-expanded={menuAbierto}
+                      title="Más acciones"
+                      aria-label={`Más acciones para ${nombreFormateado}`}
+                      className={`flex h-9 w-9 items-center justify-center rounded-lg border transition ${
+                        menuAbierto
+                          ? 'border-[#D4AF37]/70 bg-[#D4AF37]/15 text-[#E5C158]'
+                          : 'border-[#362850] bg-[#161024] text-pa-text-2 hover:border-[#D4AF37]/60 hover:text-[#E5C158]'
+                      }`}
                     >
-                      <CopyPlus
-                        className={`h-3.5 w-3.5 ${duplicandoEsta ? 'animate-pulse text-pa-gold' : ''}`}
-                      />
+                      <MoreVertical className="h-4 w-4" />
                     </button>
 
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setErrorEliminar(null);
-                        setFormulaAEliminar(f);
-                      }}
-                      title="Eliminar fórmula"
-                      aria-label={`Eliminar ${f.nombre}`}
-                      className="flex h-8 w-8 items-center justify-center rounded-xl border border-pa-border bg-pa-surface-2 text-pa-text-2 transition hover:border-pa-danger-stroke hover:bg-pa-danger-bg hover:text-pa-danger-text"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
+                    {menuAbierto && (
+                      <div
+                        role="menu"
+                        className="absolute right-0 top-10 z-30 w-44 rounded-xl border border-[#362850] bg-[#161024] p-1 shadow-2xl"
+                      >
+                        <button
+                          type="button"
+                          role="menuitem"
+                          disabled={idDuplicando !== null}
+                          onClick={() => handleDuplicar(f)}
+                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-pa-text transition hover:bg-[#1E162D] hover:text-[#E5C158] disabled:opacity-40"
+                        >
+                          <Copy
+                            className={`h-3.5 w-3.5 shrink-0 ${
+                              duplicandoEsta ? 'animate-pulse text-[#D4AF37]' : 'text-pa-text-2'
+                            }`}
+                          />
+                          {duplicandoEsta ? 'Duplicando...' : 'Duplicar como v2'}
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setMenuAbiertoId(null);
+                            setErrorEliminar(null);
+                            setFormulaAEliminar(f);
+                          }}
+                          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-medium text-pa-danger-text transition hover:bg-pa-danger-bg"
+                        >
+                          <Trash2 className="h-3.5 w-3.5 shrink-0" />
+                          Eliminar
+                        </button>
+                      </div>
+                    )}
                   </div>
                 </div>
               </article>
             );
           })}
-        </div>
-      )}
-
-      {/* Modal Propósito de Mezcla (+ Nueva Fórmula) */}
-      {modalNuevaAbierto && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="titulo-modal-nueva-formula"
-          onClick={() => setModalNuevaAbierto(false)}
-        >
-          <div
-            className="w-full max-w-md rounded-3xl border border-pa-gold-muted bg-pa-dialog p-6 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-start justify-between gap-3">
-              <div>
-                <p className="pa-overline">ATELIER · PROPÓSITO DE MEZCLA</p>
-                <h2
-                  id="titulo-modal-nueva-formula"
-                  className="mt-1 font-serif text-2xl font-bold text-pa-text"
-                >
-                  ¿Qué vas a formular?
-                </h2>
-              </div>
-              <button
-                type="button"
-                onClick={() => setModalNuevaAbierto(false)}
-                className="rounded-xl p-2 text-pa-text-2 hover:bg-pa-surface-2 hover:text-pa-text"
-                aria-label="Cerrar"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
-            <div className="mt-5 space-y-3">
-              <Link
-                href="/formulacion/nueva?tipo=PERFUME"
-                onClick={() => setModalNuevaAbierto(false)}
-                className="flex items-start gap-3.5 rounded-2xl border border-pa-gold-muted/60 bg-pa-surface-2 p-4 transition hover:border-pa-gold hover:bg-pa-gold-container/40"
-              >
-                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-pa-gold-container text-pa-gold">
-                  <FlaskConical className="h-5 w-5" />
-                </div>
-                <div>
-                  <p className="text-sm font-bold text-pa-text">Perfume / Fragancia</p>
-                  <p className="mt-0.5 text-xs leading-relaxed text-pa-text-2">
-                    Fórmula completa con pirámide en Salida, Corazón y Fondo y concentración
-                    comercial (EdC, EdT, EdP o Extrait).
-                  </p>
-                </div>
-              </Link>
-
-              <Link
-                href="/formulacion/nueva?tipo=ACORDE"
-                onClick={() => setModalNuevaAbierto(false)}
-                className="flex items-start gap-3.5 rounded-2xl border border-pa-border bg-pa-surface-2 p-4 transition hover:border-[#7C5CBF] hover:bg-[#2D2246]/60"
-              >
-                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-[#5E498C] bg-[#2D2246] text-[#C4B5FD]">
-                  <Layers className="h-5 w-5" />
-                </div>
-                <div>
-                  <p className="text-sm font-bold text-pa-text">Acorde Aromático</p>
-                  <p className="mt-0.5 text-xs leading-relaxed text-pa-text-2">
-                    Submezcla concentrada (100% base) que luego podés madurar e incorporar como
-                    materia prima en futuras fragancias.
-                  </p>
-                </div>
-              </Link>
-            </div>
-          </div>
         </div>
       )}
 
