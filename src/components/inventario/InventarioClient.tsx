@@ -34,15 +34,19 @@ import { EliminarMateriaPrimaModal } from './EliminarMateriaPrimaModal';
 
 interface InventarioClientProps {
   materiasIniciales?: MateriaPrima[];
+  soloCriticosInicial?: boolean;
 }
 
-export function InventarioClient({ materiasIniciales: materiasProp }: InventarioClientProps = {}) {
+export function InventarioClient({
+  materiasIniciales: materiasProp,
+  soloCriticosInicial = false,
+}: InventarioClientProps = {}) {
   const { materiasPrimas, refreshData } = usePerfumArtData();
   const materiasIniciales = materiasProp ?? materiasPrimas;
   const [busqueda, setBusqueda] = useState('');
   const [categoriaActual, setCategoriaActual] = useState<string>('Todos');
   const [tagFiltro, setTagFiltro] = useState<string | null>(null);
-  const [soloCriticos, setSoloCriticos] = useState(false);
+  const [soloCriticos, setSoloCriticos] = useState(soloCriticosInicial);
   const [idsExpandidos, setIdsExpandidos] = useState<Set<number>>(new Set());
 
   const [mpAReponer, setMpAReponer] = useState<MateriaPrima | null>(null);

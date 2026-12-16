@@ -90,7 +90,7 @@ export async function updateSession(request: NextRequest) {
 
   if (isAuthenticated && pathname === '/login') {
     const appUrl = request.nextUrl.clone();
-    appUrl.pathname = '/inventario';
+    appUrl.pathname = '/lotes';
     appUrl.search = '';
     return NextResponse.redirect(appUrl);
   }

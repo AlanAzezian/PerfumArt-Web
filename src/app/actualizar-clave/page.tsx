@@ -103,7 +103,7 @@ export default function ActualizarClavePage() {
 
       setActualizada(true);
       window.setTimeout(() => {
-        router.push('/inventario');
+        router.push('/lotes');
         router.refresh();
       }, 1500);
     } catch {
@@ -183,7 +183,7 @@ export default function ActualizarClavePage() {
                 Tu nueva clave se guardó correctamente. Redirigiendo al laboratorio...
               </p>
               <Link
-                href="/inventario"
+                href="/lotes"
                 className="pa-btn-primary inline-flex w-full items-center justify-center py-3 text-sm"
               >
                 Entrar al Laboratorio
@@ -277,7 +277,7 @@ export default function ActualizarClavePage() {
 
               <div className="pt-2 text-center">
                 <Link
-                  href="/inventario"
+                  href="/lotes"
                   className="inline-flex items-center gap-1.5 text-xs font-semibold text-pa-text-2 transition hover:text-pa-gold"
                 >
                   <ArrowLeft className="h-3.5 w-3.5" />

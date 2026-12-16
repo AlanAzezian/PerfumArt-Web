@@ -82,7 +82,7 @@ export default function LoginPage() {
           return;
         }
 
-        router.push('/inventario');
+        router.push('/lotes');
         router.refresh();
       } else {
         const { data, error: signUpError } = await supabase.auth.signUp({
@@ -99,7 +99,7 @@ export default function LoginPage() {
         }
 
         if (data.session) {
-          router.push('/inventario');
+          router.push('/lotes');
           router.refresh();
         } else {
           setMensajeOk(

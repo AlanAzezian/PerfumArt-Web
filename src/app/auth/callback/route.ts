@@ -12,7 +12,7 @@ const ALLOWED_REDIRECT_PREFIXES = [
 ];
 
 function sanitizarRutaInterna(rawNext: string | null, origin: string): string {
-  if (!rawNext) return '/inventario';
+  if (!rawNext) return '/lotes';
 
   const candidate = rawNext.trim();
   if (
@@ -21,13 +21,13 @@ function sanitizarRutaInterna(rawNext: string | null, origin: string): string {
     candidate.includes('\\') ||
     /[\u0000-\u001f\u007f]/.test(candidate)
   ) {
-    return '/inventario';
+    return '/lotes';
   }
 
   try {
     const resolved = new URL(candidate, origin);
     if (resolved.origin !== origin) {
-      return '/inventario';
+      return '/lotes';
     }
 
     const isAllowedPath = ALLOWED_REDIRECT_PREFIXES.some(
@@ -36,12 +36,12 @@ function sanitizarRutaInterna(rawNext: string | null, origin: string): string {
     );
 
     if (!isAllowedPath) {
-      return '/inventario';
+      return '/lotes';
     }
 
     return `${resolved.pathname}${resolved.search}`;
   } catch {
-    return '/inventario';
+    return '/lotes';
   }
 }
 
