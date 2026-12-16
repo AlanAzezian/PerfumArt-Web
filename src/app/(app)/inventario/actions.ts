@@ -4,9 +4,30 @@ import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { createClient } from '@/lib/supabase/server';
 import { sanitizarErrorSupabase } from '@/lib/supabase/errors';
+import { normalizarListaTags } from '@/lib/search-helpers';
 import { capitalizarNombre } from '@/types/database';
 
 const positiveIdSchema = z.coerce.number().int().positive('Identificador inválido.');
+
+const notasMateriaPrimaSchema = z
+  .string()
+  .trim()
+  .max(1500, 'Las notas no pueden superar los 1500 caracteres.')
+  .optional()
+  .nullable()
+  .transform((val) => (val && val.length > 0 ? val : null));
+
+const tagsSchema = z
+  .array(z.string().trim().max(40))
+  .max(15, 'Podés agregar hasta 15 palabras clave.')
+  .optional()
+  .default([])
+  .transform((arr) => normalizarListaTags(arr, 15));
+
+const notasYTagsMateriaPrimaSchema = z.object({
+  notas: notasMateriaPrimaSchema,
+  tags: tagsSchema,
+});
 
 const materiaPrimaSchema = z.object({
   nombre: z.string().trim().min(1, 'Ingresá el nombre oficial del insumo').max(120),
@@ -30,6 +51,8 @@ const materiaPrimaSchema = z.object({
   numero_lote_proveedor: z.string().trim().max(60).optional().default('LOTE-BOTICARIO'),
   familia_olfativa: z.string().trim().max(80).optional().default(''),
   estrato_piramide: z.enum(['', 'SALIDA', 'CORAZON', 'FONDO']).optional().default(''),
+  notas: notasMateriaPrimaSchema,
+  tags: tagsSchema,
 });
 
 const umbralSchema = z.coerce
@@ -82,6 +105,8 @@ export async function crearMateriaPrima(
       numero_lote_proveedor: parsed.data.numero_lote_proveedor || 'LOTE-BOTICARIO',
       familia_olfativa: parsed.data.familia_olfativa,
       estrato_piramide: parsed.data.estrato_piramide,
+      notas: parsed.data.notas,
+      tags: parsed.data.tags,
     })
     .select('id')
     .single();
@@ -133,6 +158,8 @@ export async function actualizarMateriaPrima(
       numero_lote_proveedor: parsed.data.numero_lote_proveedor || 'LOTE-BOTICARIO',
       familia_olfativa: parsed.data.familia_olfativa,
       estrato_piramide: parsed.data.estrato_piramide,
+      notas: parsed.data.notas,
+      tags: parsed.data.tags,
     })
     .eq('id', idParsed.data)
     .eq('user_id', user.id)
@@ -155,6 +182,62 @@ export async function actualizarMateriaPrima(
   revalidatePath('/inventario');
   revalidatePath(`/inventario/${idParsed.data}/editar`);
   return { ok: true };
+}
+
+export async function actualizarNotasYTagsMateriaPrima(
+  id: number,
+  input: { notas?: string | null; tags?: string[] }
+): Promise<ActionResult<{ notas: string | null; tags: string[] }>> {
+  const idParsed = positiveIdSchema.safeParse(id);
+  if (!idParsed.success) {
+    return { ok: false, error: 'Identificador de materia prima inválido.' };
+  }
+
+  const parsed = notasYTagsMateriaPrimaSchema.safeParse(input);
+  if (!parsed.success) {
+    return {
+      ok: false,
+      error: parsed.error.issues[0]?.message ?? 'Las notas o palabras clave no son válidas.',
+    };
+  }
+
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return { ok: false, error: 'Sesión expirada. Volvé a iniciar sesión.' };
+
+  const { data: updated, error } = await supabase
+    .from('materias_primas')
+    .update({
+      notas: parsed.data.notas,
+      tags: parsed.data.tags,
+    })
+    .eq('id', idParsed.data)
+    .eq('user_id', user.id)
+    .select('id')
+    .maybeSingle();
+
+  if (error) {
+    return {
+      ok: false,
+      error: sanitizarErrorSupabase(error, 'No se pudieron guardar las notas y palabras clave.'),
+    };
+  }
+
+  if (!updated) {
+    return { ok: false, error: 'Materia prima no encontrada.' };
+  }
+
+  revalidatePath('/inventario');
+  revalidatePath(`/inventario/${idParsed.data}/editar`);
+  return {
+    ok: true,
+    data: {
+      notas: parsed.data.notas,
+      tags: parsed.data.tags,
+    },
+  };
 }
 
 export async function actualizarUmbralStock(

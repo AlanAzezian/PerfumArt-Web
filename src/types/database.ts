@@ -48,6 +48,8 @@ export interface MateriaPrima {
   tipo_materia_prima: string;
   familia_olfativa: string;
   estrato_piramide: EstratoOpcional;
+  notas?: string | null;
+  tags?: string[];
   created_at: string;
   updated_at: string;
 }
@@ -62,6 +64,8 @@ export interface Formula {
   pct_notas_corazon: number;
   pct_notas_fondo: number;
   concentracion_final: number;
+  notas?: string | null;
+  tags?: string[];
   fecha_creacion: string;
   updated_at: string;
   familia?: FamiliaOlfativa;
@@ -94,9 +98,22 @@ export interface LoteProduccion {
   volumen_total_ml: number;
   estado: EstadoLote;
   motivo_descarte?: string | null;
+  notas?: string | null;
+  tags?: string[];
   fecha_elaboracion: string;
   updated_at: string;
-  formula?: Pick<Formula, 'id' | 'nombre' | 'tipo' | 'pct_notas_salida' | 'pct_notas_corazon' | 'pct_notas_fondo' | 'concentracion_final'>;
+  formula?: Pick<
+    Formula,
+    | 'id'
+    | 'nombre'
+    | 'tipo'
+    | 'pct_notas_salida'
+    | 'pct_notas_corazon'
+    | 'pct_notas_fondo'
+    | 'concentracion_final'
+    | 'notas'
+    | 'tags'
+  >;
   solvente?: Pick<MateriaPrima, 'id' | 'nombre'> | null;
 }
 

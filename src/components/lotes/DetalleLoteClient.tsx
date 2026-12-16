@@ -1,15 +1,18 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   AlertTriangle,
   ArrowLeft,
   Ban,
+  BookOpenText,
+  CalendarPlus,
   CheckCircle2,
   CopyPlus,
   Droplets,
+  Save,
   Sparkles,
   X,
 } from 'lucide-react';
@@ -28,9 +31,14 @@ import {
   esSolventeAlcoholico,
   obtenerCategoriaConcentracion,
 } from '@/types/database';
-import { certificarAvanceLote, descartarLote } from '@/app/(app)/lotes/actions';
+import {
+  actualizarNotasYTagsLote,
+  certificarAvanceLote,
+  descartarLote,
+} from '@/app/(app)/lotes/actions';
 import { duplicarFormulaComoVersion } from '@/app/(app)/formulacion/actions';
 import { usePerfumArtData } from '@/components/providers/PerfumArtDataProvider';
+import { TagInput } from '@/components/ui/TagInput';
 
 interface DetalleLoteClientProps {
   lote: LoteProduccion;
@@ -63,10 +71,17 @@ export function DetalleLoteClient({
   const [motivoDescarteInput, setMotivoDescarteInput] = useState('');
   const [descartando, setDescartando] = useState(false);
   const [duplicando, setDuplicando] = useState(false);
+  const [notasLote, setNotasLote] = useState<string>(lote.notas ?? '');
+  const [tagsLote, setTagsLote] = useState<string[]>(
+    Array.isArray(lote.tags) ? lote.tags : []
+  );
+  const [guardandoBitacora, setGuardandoBitacora] = useState(false);
+  const [errorBitacora, setErrorBitacora] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [errorDescarte, setErrorDescarte] = useState<string | null>(null);
   const [errorDuplicado, setErrorDuplicado] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const notasLoteRef = useRef<HTMLTextAreaElement>(null);
 
   const esAcorde = lote.es_acorde || lote.formula?.tipo === 'ACORDE';
   const volumenTotal = Number(lote.volumen_total_ml);
@@ -203,7 +218,14 @@ export function DetalleLoteClient({
   const handleCrearVersionCorregida = async () => {
     setErrorDuplicado(null);
     setDuplicando(true);
-    const res = await duplicarFormulaComoVersion(lote.id_formula);
+    const contextoCorreccion =
+      estaDescartado && motivoDescarteActual
+        ? {
+            codigoLote: lote.codigo_lote,
+            motivoDescarte: motivoDescarteActual,
+          }
+        : undefined;
+    const res = await duplicarFormulaComoVersion(lote.id_formula, contextoCorreccion);
 
     if (!res.ok || !res.id) {
       setDuplicando(false);
@@ -213,6 +235,44 @@ export function DetalleLoteClient({
 
     await refreshData();
     router.push(`/formulacion?editar=${res.id}`);
+  };
+
+  const handleInsertarFechaHoy = () => {
+    const hoy = new Date();
+    const dd = String(hoy.getDate()).padStart(2, '0');
+    const mm = String(hoy.getMonth() + 1).padStart(2, '0');
+    const marca = `[${dd}/${mm}] `;
+    setNotasLote((prev) => {
+      const separador = prev.length === 0 || prev.endsWith('\n') ? '' : '\n';
+      return `${prev}${separador}${marca}`.slice(0, 2000);
+    });
+    window.requestAnimationFrame(() => {
+      const el = notasLoteRef.current;
+      if (el) {
+        el.focus();
+        el.setSelectionRange(el.value.length, el.value.length);
+      }
+    });
+  };
+
+  const handleGuardarBitacora = async () => {
+    setErrorBitacora(null);
+    setGuardandoBitacora(true);
+    const res = await actualizarNotasYTagsLote(lote.id, {
+      notas: notasLote.trim() || null,
+      tags: tagsLote,
+    });
+    setGuardandoBitacora(false);
+
+    if (!res.ok) {
+      setErrorBitacora(res.error ?? 'No se pudo guardar la bitácora del lote.');
+      return;
+    }
+
+    setNotasLote(res.notas ?? '');
+    setTagsLote(res.tags ?? []);
+    setToast('✓ Bitácora de maceración y palabras clave guardadas');
+    void refreshData();
   };
 
   const renderBloqueEstrato = (
@@ -441,6 +501,83 @@ export function DetalleLoteClient({
             {renderBloqueEstrato('Notas de Fondo', 'FO', 'bg-pa-gold', fondoList)}
           </div>
         )}
+      </section>
+
+      {/* Bitácora de Maceración y Palabras Clave */}
+      <section className="pa-card space-y-4 p-5 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <BookOpenText className="h-5 w-5 text-pa-gold" />
+            <div>
+              <p className="pa-overline">DIARIO DEL PERFUMISTA</p>
+              <h2 className="mt-0.5 font-serif text-xl font-bold text-pa-text">
+                Bitácora de Maceración y Palabras Clave
+              </h2>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            disabled={guardandoBitacora}
+            onClick={handleInsertarFechaHoy}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-pa-gold-muted/60 bg-pa-gold-container/60 px-3 py-1.5 text-xs font-semibold text-pa-gold-light transition hover:border-pa-gold hover:bg-pa-gold-container disabled:opacity-50"
+          >
+            <CalendarPlus className="h-3.5 w-3.5 text-pa-gold" />
+            + Fecha de hoy
+          </button>
+        </div>
+
+        <div>
+          <div className="mb-1.5 flex items-center justify-between gap-2">
+            <label
+              htmlFor="bitacora-lote-notas"
+              className="text-xs font-semibold uppercase tracking-wider text-pa-text-2"
+            >
+              Observaciones de maceración y pruebas olfativas
+            </label>
+            <span className="text-[11px] tabular-nums text-pa-hint">
+              {notasLote.length}/2000
+            </span>
+          </div>
+          <textarea
+            ref={notasLoteRef}
+            id="bitacora-lote-notas"
+            rows={4}
+            maxLength={2000}
+            value={notasLote}
+            onChange={(e) => setNotasLote(e.target.value)}
+            disabled={guardandoBitacora}
+            placeholder="Ej: [14/12] La salida cítrica se integró mejor con el fondo ambarado. Probar en piel en 7 días..."
+            className="pa-input w-full resize-y px-4 py-3 text-sm leading-relaxed"
+          />
+        </div>
+
+        <TagInput
+          id="bitacora-lote-tags"
+          label="Palabras clave del lote"
+          value={tagsLote}
+          onChange={setTagsLote}
+          disabled={guardandoBitacora}
+          placeholder="Ej: prueba-1, invierno, cliente-vip"
+        />
+
+        {errorBitacora && (
+          <div className="rounded-xl border border-pa-danger-stroke bg-pa-danger-bg px-3.5 py-2.5 text-xs text-pa-danger-text">
+            {errorBitacora}
+          </div>
+        )}
+
+        <div className="flex justify-end">
+          <button
+            type="button"
+            disabled={guardandoBitacora}
+            onClick={handleGuardarBitacora}
+            className="pa-btn-outline inline-flex items-center gap-2 px-4 py-2.5 text-xs font-bold"
+          >
+            <Save className="h-4 w-4 text-pa-gold" />
+            {guardandoBitacora ? 'Guardando bitácora...' : 'Guardar Bitácora'}
+          </button>
+        </div>
       </section>
 
       {errorDuplicado && (

@@ -15,6 +15,7 @@ import {
   crearMateriaPrima,
 } from '@/app/(app)/inventario/actions';
 import { usePerfumArtData } from '@/components/providers/PerfumArtDataProvider';
+import { TagInput } from '@/components/ui/TagInput';
 
 interface MateriaPrimaFormProps {
   tipos?: TipoMateriaPrima[];
@@ -68,6 +69,8 @@ export function MateriaPrimaForm({ tipos: tiposProp, materiaInicial }: MateriaPr
       ? materiaInicial.familia_olfativa
       : TIPOS_SOLVENTE_BASE[0].nombre
   );
+  const [notas, setNotas] = useState<string>(materiaInicial?.notas ?? '');
+  const [tags, setTags] = useState<string[]>(materiaInicial?.tags ?? []);
 
   const [guardando, setGuardando] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -115,6 +118,8 @@ export function MateriaPrimaForm({ tipos: tiposProp, materiaInicial }: MateriaPr
       numero_lote_proveedor: loteProveedor.trim() || 'LOTE-BOTICARIO',
       familia_olfativa: requierePiramide ? familia : esSolvente ? tipoSolvente : '',
       estrato_piramide: requierePiramide ? estrato : ('' as const),
+      notas: notas.trim() || null,
+      tags,
     };
 
     setGuardando(true);
@@ -136,6 +141,8 @@ export function MateriaPrimaForm({ tipos: tiposProp, materiaInicial }: MateriaPr
       setPurezaStr('100');
       setTipoSolvente(TIPOS_SOLVENTE_BASE[0].nombre);
       setEstrato('SALIDA');
+      setNotas('');
+      setTags([]);
       nombreInputRef.current?.focus();
       void refreshData();
     } else {
@@ -418,6 +425,45 @@ export function MateriaPrimaForm({ tipos: tiposProp, materiaInicial }: MateriaPr
               />
             </div>
           </div>
+        </section>
+
+        {/* Bitácora olfativa y palabras clave */}
+        <section className="pa-card space-y-4 p-5 sm:p-6">
+          <div className="flex items-center justify-between gap-2">
+            <p className="pa-overline">4. NOTAS OLFATIVAS Y PALABRAS CLAVE</p>
+            <span className="text-[11px] font-medium text-pa-hint">Opcional</span>
+          </div>
+
+          <div>
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <label
+                htmlFor="mp-notas"
+                className="text-xs font-semibold uppercase tracking-wider text-pa-text-2"
+              >
+                Notas / Descripción olfativa
+              </label>
+              <span className="text-[11px] tabular-nums text-pa-hint">
+                {notas.length}/1500
+              </span>
+            </div>
+            <textarea
+              id="mp-notas"
+              rows={3}
+              maxLength={1500}
+              value={notas}
+              onChange={(e) => setNotas(e.target.value)}
+              placeholder="Ej: Olor a mar salado y ozónico, muy potente, dosificar por debajo del 1%"
+              className="pa-input w-full resize-y px-4 py-3 text-sm leading-relaxed"
+            />
+          </div>
+
+          <TagInput
+            id="mp-tags"
+            label="Palabras clave (Tags)"
+            value={tags}
+            onChange={setTags}
+            placeholder="Ej: mar, salado, ozónico, potente"
+          />
         </section>
 
         {/* Botones de acción */}

@@ -148,7 +148,9 @@ export function PerfumArtDataProvider({
                 pct_notas_salida,
                 pct_notas_corazon,
                 pct_notas_fondo,
-                concentracion_final
+                concentracion_final,
+                notas,
+                tags
               ),
               solvente:materias_primas!lotes_produccion_id_solvente_fkey (
                 id,
@@ -164,17 +166,44 @@ export function PerfumArtDataProvider({
           return;
         }
 
+        const materiasNormalizadas = materiasPrimas
+          ? (materiasPrimas as MateriaPrima[]).map((mp) => ({
+              ...mp,
+              tags: Array.isArray(mp.tags) ? mp.tags : [],
+            }))
+          : null;
+
+        const formulasNormalizadas = formulas
+          ? (formulas as Formula[]).map((f) => ({
+              ...f,
+              tags: Array.isArray(f.tags) ? f.tags : [],
+            }))
+          : null;
+
+        const lotesNormalizados = lotes
+          ? (lotes as unknown as LoteProduccion[]).map((l) => ({
+              ...l,
+              tags: Array.isArray(l.tags) ? l.tags : [],
+              formula: l.formula
+                ? {
+                    ...l.formula,
+                    tags: Array.isArray(l.formula.tags) ? l.formula.tags : [],
+                  }
+                : undefined,
+            }))
+          : null;
+
         const formulasCompletas = agruparFormulasConDetalles(
-          (formulas ?? []) as Formula[],
+          formulasNormalizadas ?? [],
           (detalles ?? []) as FormulaDetalle[]
         );
 
         setData((prev) => ({
           tiposMateriaPrima: (tipos as TipoMateriaPrima[] | null) ?? prev.tiposMateriaPrima,
           familiasOlfativas: (familias as FamiliaOlfativa[] | null) ?? prev.familiasOlfativas,
-          materiasPrimas: (materiasPrimas as MateriaPrima[] | null) ?? prev.materiasPrimas,
-          formulas: formulas ? formulasCompletas : prev.formulas,
-          lotes: (lotes as unknown as LoteProduccion[] | null) ?? prev.lotes,
+          materiasPrimas: materiasNormalizadas ?? prev.materiasPrimas,
+          formulas: formulasNormalizadas ? formulasCompletas : prev.formulas,
+          lotes: lotesNormalizados ?? prev.lotes,
         }));
       } catch {
         // Mantener caché actual si hubo un fallo transitorio de red

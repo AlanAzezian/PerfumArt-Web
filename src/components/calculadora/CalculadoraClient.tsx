@@ -13,6 +13,7 @@ import {
   Layers,
   Plus,
   Save,
+  Search,
   Sun,
   X,
 } from 'lucide-react';
@@ -33,6 +34,7 @@ import {
   obtenerCategoriaConcentracion,
 } from '@/types/database';
 import { producirLote } from '@/app/(app)/calculadora/actions';
+import { coincideFormulaConBusqueda } from '@/lib/search-helpers';
 import { usePerfumArtData } from '@/components/providers/PerfumArtDataProvider';
 import {
   VerificacionStockModal,
@@ -171,6 +173,7 @@ export function CalculadoraClient({
   const [idFormulaSel, setIdFormulaSel] = useState<string>(
     formulaInicial ? String(formulaInicial.id) : ''
   );
+  const [busquedaFormula, setBusquedaFormula] = useState<string>('');
   const [pctEsencia, setPctEsencia] = useState<number>(() => {
     if (formulaInicial && formulaInicial.tipo === 'PERFUME') {
       const c = Math.round(Number(formulaInicial.concentracion_final) || 20);
@@ -208,6 +211,22 @@ export function CalculadoraClient({
     const idNum = Number(idFormulaSel);
     return formulas.find((f) => f.id === idNum) ?? null;
   }, [formulas, idFormulaSel]);
+
+  const formulasFiltradas = useMemo(() => {
+    if (!busquedaFormula.trim()) return formulas;
+    return formulas.filter((f) => coincideFormulaConBusqueda(busquedaFormula, f, mapaMP));
+  }, [formulas, busquedaFormula, mapaMP]);
+
+  const opcionesSelectFormulas = useMemo(() => {
+    if (!busquedaFormula.trim()) return formulas;
+    if (
+      formulaActiva &&
+      !formulasFiltradas.some((f) => f.id === formulaActiva.id)
+    ) {
+      return [formulaActiva, ...formulasFiltradas];
+    }
+    return formulasFiltradas;
+  }, [formulas, formulasFiltradas, busquedaFormula, formulaActiva]);
 
   const solventeActivo = useMemo(() => {
     if (solventes.length === 0) return null;
@@ -568,13 +587,46 @@ export function CalculadoraClient({
       </header>
 
       {/* Selector de fórmula o acorde */}
-      <section className="pa-card p-5">
-        <label
-          htmlFor="selector-formula-calc"
-          className="mb-2 block text-xs font-semibold uppercase tracking-wider text-pa-gold-muted"
-        >
-          Fórmula o Acorde a preparar
-        </label>
+      <section className="pa-card space-y-3 p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <label
+            htmlFor="selector-formula-calc"
+            className="block text-xs font-semibold uppercase tracking-wider text-pa-gold-muted"
+          >
+            Fórmula o Acorde a preparar
+          </label>
+          {busquedaFormula.trim() && (
+            <span className="text-[11px] font-semibold text-pa-gold-light">
+              {formulasFiltradas.length}{' '}
+              {formulasFiltradas.length === 1 ? 'coincidencia' : 'coincidencias'}
+            </span>
+          )}
+        </div>
+
+        {formulas.length > 0 && (
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-pa-gold-muted" />
+            <input
+              type="search"
+              value={busquedaFormula}
+              onChange={(e) => setBusquedaFormula(e.target.value)}
+              placeholder="Filtrar por nombre, notas, #tags o ingredientes (ej: mar, vainilla)..."
+              aria-label="Filtrar fórmulas en la calculadora"
+              className="pa-input w-full py-2.5 pl-10 pr-9 text-xs sm:text-sm"
+            />
+            {busquedaFormula && (
+              <button
+                type="button"
+                onClick={() => setBusquedaFormula('')}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg p-1 text-pa-text-2 hover:text-pa-text"
+                aria-label="Limpiar filtro de fórmulas"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+        )}
+
         <select
           id="selector-formula-calc"
           value={idFormulaSel}
@@ -582,7 +634,7 @@ export function CalculadoraClient({
           className="pa-input w-full px-4 py-3.5 text-base font-bold"
         >
           <option value="">Seleccionar fórmula o acorde...</option>
-          {formulas.map((f) => {
+          {opcionesSelectFormulas.map((f) => {
             const tag = f.tipo === 'ACORDE' ? 'AC' : 'PF';
             const info =
               f.tipo === 'ACORDE'
@@ -596,8 +648,14 @@ export function CalculadoraClient({
           })}
         </select>
 
-        {!formulaActiva && (
-          <p className="mt-3 text-xs text-pa-text-2">
+        {busquedaFormula.trim() && formulasFiltradas.length === 0 && (
+          <p className="text-xs text-pa-text-2">
+            Ninguna fórmula coincide con «{busquedaFormula.trim()}».
+          </p>
+        )}
+
+        {!formulaActiva && !busquedaFormula.trim() && (
+          <p className="text-xs text-pa-text-2">
             {formulas.length === 0
               ? 'Aún no tenés fórmulas creadas. Creá una en Formulación para calcular sus cantidades.'
               : 'Seleccioná una fórmula o acorde arriba para calcular sus cantidades exactas en balanza.'}

@@ -4,6 +4,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import {
   AlertTriangle,
+  BookOpenText,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -11,10 +12,12 @@ import {
   Minus,
   Pencil,
   Plus,
+  Save,
   Trash2,
 } from 'lucide-react';
 import type { MateriaPrima } from '@/types/database';
 import { capitalizarNombre, estaEnStockBajo } from '@/types/database';
+import { TagInput } from '@/components/ui/TagInput';
 import { TipoInsumoIcon } from './TipoInsumoIcon';
 
 interface MateriaPrimaCardProps {
@@ -24,6 +27,7 @@ interface MateriaPrimaCardProps {
   onReponer: () => void;
   onEliminar: () => void;
   onGuardarUmbral: (nuevoUmbral: number) => Promise<void>;
+  onGuardarNotasYTags: (notas: string | null, tags: string[]) => Promise<boolean>;
 }
 
 function formatearEstratoLimpio(estrato: string): string {
@@ -41,9 +45,15 @@ export function MateriaPrimaCard({
   onReponer,
   onEliminar,
   onGuardarUmbral,
+  onGuardarNotasYTags,
 }: MateriaPrimaCardProps) {
   const [umbralStr, setUmbralStr] = useState(Number(mp.stock_minimo).toFixed(1));
   const [guardandoUmbral, setGuardandoUmbral] = useState(false);
+
+  const [editandoBitacora, setEditandoBitacora] = useState(false);
+  const [notasDraft, setNotasDraft] = useState(mp.notas ?? '');
+  const [tagsDraft, setTagsDraft] = useState<string[]>(mp.tags ?? []);
+  const [guardandoBitacora, setGuardandoBitacora] = useState(false);
 
   const enStockBajo = estaEnStockBajo(mp);
   const stockActual = Number(mp.stock_actual);
@@ -53,6 +63,9 @@ export function MateriaPrimaCard({
   const familia = (mp.familia_olfativa || '').trim();
   const estrato = (mp.estrato_piramide || '').trim();
   const lote = (mp.numero_lote_proveedor || '').trim();
+  const notasActuales = (mp.notas ?? '').trim();
+  const tagsActuales = Array.isArray(mp.tags) ? mp.tags : [];
+  const tieneBitacora = notasActuales.length > 0 || tagsActuales.length > 0;
 
   const esSolventeOEnvase =
     tipo.toLowerCase() === 'solvente' ||
@@ -83,6 +96,24 @@ export function MateriaPrimaCard({
       await onGuardarUmbral(parsed);
     } finally {
       setGuardandoUmbral(false);
+    }
+  };
+
+  const abrirEdicionBitacora = () => {
+    setNotasDraft(mp.notas ?? '');
+    setTagsDraft(Array.isArray(mp.tags) ? mp.tags : []);
+    setEditandoBitacora(true);
+  };
+
+  const handleGuardarBitacora = async () => {
+    setGuardandoBitacora(true);
+    try {
+      const ok = await onGuardarNotasYTags(notasDraft.trim() || null, tagsDraft);
+      if (ok) {
+        setEditandoBitacora(false);
+      }
+    } finally {
+      setGuardandoBitacora(false);
     }
   };
 
@@ -142,6 +173,21 @@ export function MateriaPrimaCard({
             {' · '}Pureza {pureza.toFixed(0)}%
             {aclaracionInferior ? ` · ${aclaracionInferior}` : ''}
           </p>
+
+          {!expandido && tieneBitacora && (
+            <p className="mt-1 truncate text-[11px] text-pa-hint/90">
+              {tagsActuales.length > 0 && (
+                <span className="font-medium text-pa-gold-muted">
+                  {tagsActuales
+                    .slice(0, 3)
+                    .map((t) => `#${t}`)
+                    .join(' ')}
+                  {notasActuales ? ' · ' : ''}
+                </span>
+              )}
+              {notasActuales && <span>{notasActuales}</span>}
+            </p>
+          )}
 
           {(enStockBajo || expandido) && (
             <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -298,6 +344,109 @@ export function MateriaPrimaCard({
                 {guardandoUmbral ? 'Guardando...' : 'Guardar Umbral'}
               </button>
             </div>
+          </div>
+
+          {/* Bitácora olfativa y palabras clave */}
+          <div className="rounded-xl border border-pa-border bg-pa-surface-2 p-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-pa-text-2">
+                <BookOpenText className="h-3.5 w-3.5 text-pa-gold" />
+                Notas y palabras clave
+              </span>
+
+              {!editandoBitacora && (
+                <button
+                  type="button"
+                  onClick={abrirEdicionBitacora}
+                  className="inline-flex items-center gap-1 rounded-lg border border-pa-border bg-pa-surface px-2.5 py-1 text-[11px] font-semibold text-pa-gold-light transition hover:border-pa-gold-muted"
+                >
+                  <Pencil className="h-3 w-3" />
+                  Editar notas y palabras clave
+                </button>
+              )}
+            </div>
+
+            {editandoBitacora ? (
+              <div className="mt-3 space-y-3">
+                <div>
+                  <div className="mb-1 flex items-center justify-between">
+                    <label
+                      htmlFor={`mp-notas-inline-${mp.id}`}
+                      className="text-[11px] font-semibold uppercase tracking-wider text-pa-text-2"
+                    >
+                      Descripción olfativa / uso
+                    </label>
+                    <span className="text-[10px] tabular-nums text-pa-hint">
+                      {notasDraft.length}/1500
+                    </span>
+                  </div>
+                  <textarea
+                    id={`mp-notas-inline-${mp.id}`}
+                    rows={3}
+                    maxLength={1500}
+                    value={notasDraft}
+                    onChange={(e) => setNotasDraft(e.target.value)}
+                    disabled={guardandoBitacora}
+                    placeholder="Ej: Olor a mar salado y ozónico, muy potente, dosificar por debajo del 1%"
+                    className="pa-input w-full resize-y px-3 py-2 text-xs leading-relaxed"
+                  />
+                </div>
+
+                <TagInput
+                  id={`mp-tags-inline-${mp.id}`}
+                  label="Palabras clave"
+                  value={tagsDraft}
+                  onChange={setTagsDraft}
+                  disabled={guardandoBitacora}
+                  placeholder="Ej: mar, salado, verano"
+                />
+
+                <div className="flex items-center justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    disabled={guardandoBitacora}
+                    onClick={() => setEditandoBitacora(false)}
+                    className="pa-btn-outline px-3 py-1.5 text-xs font-semibold"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="button"
+                    disabled={guardandoBitacora}
+                    onClick={handleGuardarBitacora}
+                    className="pa-btn-primary inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs"
+                  >
+                    <Save className="h-3.5 w-3.5" />
+                    {guardandoBitacora ? 'Guardando...' : 'Guardar'}
+                  </button>
+                </div>
+              </div>
+            ) : tieneBitacora ? (
+              <div className="mt-2.5 space-y-2.5">
+                {notasActuales && (
+                  <p className="whitespace-pre-line text-xs leading-relaxed text-pa-text-2">
+                    {notasActuales}
+                  </p>
+                )}
+                {tagsActuales.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {tagsActuales.map((tag) => (
+                      <span
+                        key={tag}
+                        className="inline-flex items-center rounded-full border border-[#453663] bg-[#2A213D] px-2.5 py-0.5 text-[11px] font-medium text-[#E5C378]"
+                      >
+                        #{tag}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            ) : (
+              <p className="mt-2 text-xs text-pa-hint">
+                Sin notas ni palabras clave cargadas. Agregá recuerdos olfativos o etiquetas para
+                encontrar este insumo al instante.
+              </p>
+            )}
           </div>
 
           {/* Pie de tarjeta */}

@@ -4,13 +4,16 @@ import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   Anchor,
+  BookOpenText,
   Calculator,
   Droplets,
   FlaskConical,
   Heart,
   Pencil,
+  Search,
   Sparkles,
   Sun,
+  X,
 } from 'lucide-react';
 import {
   PolarAngleAxis,
@@ -28,6 +31,7 @@ import type {
   MateriaPrima,
 } from '@/types/database';
 import { capitalizarNombre, obtenerCategoriaConcentracion } from '@/types/database';
+import { coincideFormulaConBusqueda } from '@/lib/search-helpers';
 
 export interface FormulaSimulador extends Formula {
   detalles: FormulaDetalle[];
@@ -53,6 +57,7 @@ export function SimuladorClient({
     }
     return formulas[0].id;
   });
+  const [busquedaFormula, setBusquedaFormula] = useState('');
 
   const mapaMP = useMemo(() => {
     const map = new Map<number, MateriaPrima>();
@@ -66,10 +71,27 @@ export function SimuladorClient({
     return map;
   }, [familias]);
 
-  const formulaActiva = useMemo(
-    () => formulas.find((f) => f.id === idSeleccionada) ?? formulas[0] ?? null,
-    [formulas, idSeleccionada]
-  );
+  const formulasFiltradas = useMemo(() => {
+    if (!busquedaFormula.trim()) return formulas;
+    return formulas.filter((f) =>
+      coincideFormulaConBusqueda(
+        busquedaFormula,
+        f,
+        mapaMP,
+        mapaFamilias.get(f.id_familia)
+      )
+    );
+  }, [formulas, busquedaFormula, mapaMP, mapaFamilias]);
+
+  const formulaActiva = useMemo(() => {
+    if (busquedaFormula.trim() && formulasFiltradas.length > 0) {
+      return (
+        formulasFiltradas.find((f) => f.id === idSeleccionada) ??
+        formulasFiltradas[0]
+      );
+    }
+    return formulas.find((f) => f.id === idSeleccionada) ?? formulas[0] ?? null;
+  }, [formulas, formulasFiltradas, busquedaFormula, idSeleccionada]);
 
   // Estado vacío si aún no existen fórmulas
   if (!formulaActiva) {
@@ -190,14 +212,53 @@ export function SimuladorClient({
         </Link>
       </header>
 
-      {/* Selector amplio y legible de fórmula / acorde */}
-      <section className="pa-card p-4 sm:p-5">
-        <label
-          htmlFor="selector-formula-simulador"
-          className="mb-2 block text-xs font-semibold uppercase tracking-wider text-pa-gold-muted"
-        >
-          Fórmula o Acorde seleccionado
-        </label>
+      {/* Selector amplio y legible de fórmula / acorde con filtro inteligente */}
+      <section className="pa-card space-y-3 p-4 sm:p-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <label
+            htmlFor="selector-formula-simulador"
+            className="block text-xs font-semibold uppercase tracking-wider text-pa-gold-muted"
+          >
+            Fórmula o Acorde seleccionado
+          </label>
+          {busquedaFormula.trim() && (
+            <span className="text-[11px] font-semibold text-pa-gold-light">
+              {formulasFiltradas.length}{' '}
+              {formulasFiltradas.length === 1 ? 'coincidencia' : 'coincidencias'}
+            </span>
+          )}
+        </div>
+
+        {/* Buscador liviano por nombre, notas, tags o ingredientes */}
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-pa-gold-muted" />
+          <input
+            type="search"
+            value={busquedaFormula}
+            onChange={(e) => setBusquedaFormula(e.target.value)}
+            placeholder="Filtrar por nombre, notas, #tags o ingredientes (ej: mar, bergamota)..."
+            aria-label="Filtrar fórmulas en el simulador"
+            className="pa-input w-full py-2.5 pl-10 pr-9 text-xs sm:text-sm"
+          />
+          {busquedaFormula && (
+            <button
+              type="button"
+              onClick={() => setBusquedaFormula('')}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded-lg p-1 text-pa-text-2 hover:text-pa-text"
+              aria-label="Limpiar filtro de fórmulas"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+
+        {busquedaFormula.trim() && formulasFiltradas.length === 0 ? (
+          <p className="rounded-xl border border-pa-border bg-pa-surface-2 px-3.5 py-2.5 text-xs text-pa-text-2">
+            Ninguna fórmula coincide con «{busquedaFormula.trim()}». Mostrando la selección
+            actual.
+          </p>
+        ) : null}
+
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
           <select
             id="selector-formula-simulador"
@@ -205,7 +266,7 @@ export function SimuladorClient({
             onChange={(e) => setIdSeleccionada(Number(e.target.value))}
             className="pa-input w-full flex-1 px-4 py-3.5 text-base font-bold"
           >
-            {formulas.map((f) => {
+            {(formulasFiltradas.length > 0 ? formulasFiltradas : formulas).map((f) => {
               const tag = f.tipo === 'ACORDE' ? 'AC' : 'PF';
               const detalle =
                 f.tipo === 'ACORDE'
@@ -229,6 +290,34 @@ export function SimuladorClient({
           </div>
         </div>
       </section>
+
+      {/* Bloque editorial discreto de notas y palabras clave (si existen) */}
+      {((formulaActiva.notas && formulaActiva.notas.trim().length > 0) ||
+        (formulaActiva.tags && formulaActiva.tags.length > 0)) && (
+        <section className="pa-card space-y-3 p-4 sm:p-5">
+          <div className="flex items-center gap-2">
+            <BookOpenText className="h-4 w-4 text-pa-gold" />
+            <p className="pa-overline">NOTAS DEL PERFUMISTA</p>
+          </div>
+          {formulaActiva.notas && formulaActiva.notas.trim().length > 0 && (
+            <p className="whitespace-pre-line text-sm leading-relaxed text-pa-text-2">
+              {formulaActiva.notas.trim()}
+            </p>
+          )}
+          {formulaActiva.tags && formulaActiva.tags.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {formulaActiva.tags.map((tag) => (
+                <span
+                  key={tag}
+                  className="inline-flex items-center rounded-full border border-[#453663] bg-[#2A213D] px-2.5 py-0.5 text-xs font-medium text-[#E5C378]"
+                >
+                  #{tag}
+                </span>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
 
       {/* Grid principal: Radar Chart + Métricas y Concentración */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">

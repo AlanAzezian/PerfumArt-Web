@@ -17,10 +17,16 @@ import {
   normalizarTexto,
 } from '@/types/database';
 import {
+  actualizarNotasYTagsMateriaPrima,
   actualizarUmbralStock,
   eliminarMateriaPrima,
   reponerStock,
 } from '@/app/(app)/inventario/actions';
+import {
+  coincideBusqueda,
+  normalizarTag,
+  normalizarTextoBusqueda,
+} from '@/lib/search-helpers';
 import { usePerfumArtData } from '@/components/providers/PerfumArtDataProvider';
 import { MateriaPrimaCard } from './MateriaPrimaCard';
 import { ReponerStockModal } from './ReponerStockModal';
@@ -35,6 +41,7 @@ export function InventarioClient({ materiasIniciales: materiasProp }: Inventario
   const materiasIniciales = materiasProp ?? materiasPrimas;
   const [busqueda, setBusqueda] = useState('');
   const [categoriaActual, setCategoriaActual] = useState<string>('Todos');
+  const [tagFiltro, setTagFiltro] = useState<string | null>(null);
   const [soloCriticos, setSoloCriticos] = useState(false);
   const [idsExpandidos, setIdsExpandidos] = useState<Set<number>>(new Set());
 
@@ -54,25 +61,57 @@ export function InventarioClient({ materiasIniciales: materiasProp }: Inventario
     [materiasIniciales]
   );
 
+  // Palabras clave propias del usuario presentes en sus materias primas
+  const tagsDisponibles = useMemo(() => {
+    const mapa = new Map<string, { label: string; count: number }>();
+    for (const mp of materiasIniciales) {
+      for (const raw of mp.tags ?? []) {
+        const limpio = normalizarTag(raw);
+        if (!limpio) continue;
+        const key = normalizarTextoBusqueda(limpio);
+        const prev = mapa.get(key);
+        if (prev) {
+          prev.count += 1;
+        } else {
+          mapa.set(key, { label: limpio, count: 1 });
+        }
+      }
+    }
+    return Array.from(mapa.values())
+      .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, 'es'))
+      .slice(0, 14)
+      .map((item) => item.label);
+  }, [materiasIniciales]);
+
   const listaFiltrada = useMemo(() => {
-    const queryNorm = normalizarTexto(busqueda);
-    const palabras = queryNorm ? queryNorm.split(/\s+/) : [];
     const catNorm = normalizarTexto(categoriaActual);
+    const tagNorm = tagFiltro ? normalizarTextoBusqueda(tagFiltro) : null;
 
     return materiasIniciales.filter((mp) => {
       if (soloCriticos && !estaEnStockBajo(mp)) return false;
 
-      const nombre = normalizarTexto(mp.nombre);
-      const familia = normalizarTexto(mp.familia_olfativa);
-      const tipo = normalizarTexto(mp.tipo_materia_prima);
-      const estrato = normalizarTexto(mp.estrato_piramide);
-      const lote = normalizarTexto(mp.numero_lote_proveedor);
-      const textoCompleto = `${nombre} ${familia} ${tipo} ${estrato} ${lote}`;
+      if (tagNorm) {
+        const tieneTag = (mp.tags ?? []).some(
+          (t) => normalizarTextoBusqueda(t) === tagNorm
+        );
+        if (!tieneTag) return false;
+      }
 
-      const coincideTexto = palabras.every((p) => textoCompleto.includes(p));
+      const coincideTexto = coincideBusqueda(busqueda, [
+        mp.nombre,
+        mp.tipo_materia_prima,
+        mp.familia_olfativa,
+        mp.estrato_piramide,
+        mp.numero_lote_proveedor,
+        mp.notas,
+        ...(mp.tags ?? []),
+      ]);
       if (!coincideTexto) return false;
 
       if (catNorm === 'todos') return true;
+      const nombre = normalizarTexto(mp.nombre);
+      const familia = normalizarTexto(mp.familia_olfativa);
+      const tipo = normalizarTexto(mp.tipo_materia_prima);
       if (catNorm === 'solventes') {
         return (
           tipo.includes('solvente') ||
@@ -94,7 +133,7 @@ export function InventarioClient({ materiasIniciales: materiasProp }: Inventario
       const raizCat = catNorm.endsWith('s') ? catNorm.slice(0, -1) : catNorm;
       return familia.includes(raizCat) || tipo.includes(raizCat) || nombre.includes(raizCat);
     });
-  }, [materiasIniciales, busqueda, categoriaActual, soloCriticos]);
+  }, [materiasIniciales, busqueda, categoriaActual, tagFiltro, soloCriticos]);
 
   const toggleExpand = (id: number) => {
     setIdsExpandidos((prev) => {
@@ -113,6 +152,21 @@ export function InventarioClient({ materiasIniciales: materiasProp }: Inventario
     } else {
       mostrarToast('error', res.error ?? 'Error al actualizar umbral');
     }
+  };
+
+  const handleGuardarNotasYTags = async (
+    mp: MateriaPrima,
+    notas: string | null,
+    tags: string[]
+  ): Promise<boolean> => {
+    const res = await actualizarNotasYTagsMateriaPrima(mp.id, { notas, tags });
+    if (res.ok) {
+      mostrarToast('ok', `✓ Notas y palabras clave de ${mp.nombre} guardadas`);
+      void refreshData();
+      return true;
+    }
+    mostrarToast('error', res.error ?? 'Error al guardar notas y palabras clave');
+    return false;
   };
 
   const handleConfirmReponer = async (id: number, cantidad: number): Promise<string | null> => {
@@ -200,15 +254,16 @@ export function InventarioClient({ materiasIniciales: materiasProp }: Inventario
           type="search"
           value={busqueda}
           onChange={(e) => setBusqueda(e.target.value)}
-          placeholder="Buscar por nombre, familia, estrato (salida/corazón/fondo) o lote..."
+          placeholder="Buscar por nombre, familia, notas olfativas, #palabras clave o lote..."
           className="pa-input w-full py-3 pl-11 pr-10 text-sm"
           aria-label="Buscar en inventario"
         />
-        {(busqueda || soloCriticos) && (
+        {(busqueda || soloCriticos || tagFiltro) && (
           <button
             type="button"
             onClick={() => {
               setBusqueda('');
+              setTagFiltro(null);
               setSoloCriticos(false);
             }}
             className="absolute right-3 top-1/2 -translate-y-1/2 rounded-lg p-1 text-pa-text-2 hover:bg-pa-surface hover:text-pa-text"
@@ -244,6 +299,34 @@ export function InventarioClient({ materiasIniciales: materiasProp }: Inventario
         })}
       </div>
 
+      {/* Fila compacta opcional de palabras clave del usuario */}
+      {tagsDisponibles.length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="mr-1 text-[10px] font-bold uppercase tracking-wider text-pa-hint">
+            Tus tags:
+          </span>
+          {tagsDisponibles.map((tag) => {
+            const activo =
+              tagFiltro !== null &&
+              normalizarTextoBusqueda(tagFiltro) === normalizarTextoBusqueda(tag);
+            return (
+              <button
+                key={tag}
+                type="button"
+                onClick={() => setTagFiltro(activo ? null : tag)}
+                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] font-medium transition ${
+                  activo
+                    ? 'border-pa-gold bg-pa-gold-container text-pa-gold-light'
+                    : 'border-[#453663] bg-[#2A213D]/80 text-[#C4B8D9] hover:border-pa-gold-muted hover:text-[#E5C378]'
+                }`}
+              >
+                <span>#{tag}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {/* Listado de tarjetas */}
       {listaFiltrada.length === 0 ? (
         <div className="pa-card flex flex-col items-center justify-center px-6 py-12 text-center">
@@ -258,12 +341,13 @@ export function InventarioClient({ materiasIniciales: materiasProp }: Inventario
               ? 'Tu boticario todavía no tiene insumos cargados. Registrá la primera materia prima para comenzar.'
               : 'Probá limpiar los filtros o buscar con otras palabras clave.'}
           </p>
-          {(busqueda || categoriaActual !== 'Todos' || soloCriticos) && (
+          {(busqueda || categoriaActual !== 'Todos' || soloCriticos || tagFiltro) && (
             <button
               type="button"
               onClick={() => {
                 setBusqueda('');
                 setCategoriaActual('Todos');
+                setTagFiltro(null);
                 setSoloCriticos(false);
               }}
               className="pa-btn-outline mt-4 px-4 py-2 text-xs"
@@ -283,6 +367,9 @@ export function InventarioClient({ materiasIniciales: materiasProp }: Inventario
               onReponer={() => setMpAReponer(mp)}
               onEliminar={() => setMpAEliminar(mp)}
               onGuardarUmbral={(nuevoUmbral) => handleGuardarUmbral(mp, nuevoUmbral)}
+              onGuardarNotasYTags={(notas, tags) =>
+                handleGuardarNotasYTags(mp, notas, tags)
+              }
             />
           ))}
         </div>

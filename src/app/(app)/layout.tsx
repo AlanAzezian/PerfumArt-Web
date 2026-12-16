@@ -70,7 +70,9 @@ async function AuthenticatedShell({ children }: { children: React.ReactNode }) {
             pct_notas_salida,
             pct_notas_corazon,
             pct_notas_fondo,
-            concentracion_final
+            concentracion_final,
+            notas,
+            tags
           ),
           solvente:materias_primas!lotes_produccion_id_solvente_fkey (
             id,
@@ -91,11 +93,17 @@ async function AuthenticatedShell({ children }: { children: React.ReactNode }) {
         : [];
     const materiasPrimas =
       materiasRes.status === 'fulfilled' && !materiasRes.value.error
-        ? ((materiasRes.value.data ?? []) as MateriaPrima[])
+        ? ((materiasRes.value.data ?? []) as MateriaPrima[]).map((mp) => ({
+            ...mp,
+            tags: Array.isArray(mp.tags) ? mp.tags : [],
+          }))
         : [];
     const formulas =
       formulasRes.status === 'fulfilled' && !formulasRes.value.error
-        ? ((formulasRes.value.data ?? []) as Formula[])
+        ? ((formulasRes.value.data ?? []) as Formula[]).map((f) => ({
+            ...f,
+            tags: Array.isArray(f.tags) ? f.tags : [],
+          }))
         : [];
     const detalles =
       detallesRes.status === 'fulfilled' && !detallesRes.value.error
@@ -103,7 +111,16 @@ async function AuthenticatedShell({ children }: { children: React.ReactNode }) {
         : [];
     const lotes =
       lotesRes.status === 'fulfilled' && !lotesRes.value.error
-        ? ((lotesRes.value.data ?? []) as unknown as LoteProduccion[])
+        ? ((lotesRes.value.data ?? []) as unknown as LoteProduccion[]).map((l) => ({
+            ...l,
+            tags: Array.isArray(l.tags) ? l.tags : [],
+            formula: l.formula
+              ? {
+                  ...l.formula,
+                  tags: Array.isArray(l.formula.tags) ? l.formula.tags : [],
+                }
+              : undefined,
+          }))
         : [];
 
     initialData = {

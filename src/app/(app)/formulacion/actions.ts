@@ -4,9 +4,32 @@ import { revalidatePath } from 'next/cache';
 import { z } from 'zod';
 import { createClient } from '@/lib/supabase/server';
 import { sanitizarErrorSupabase } from '@/lib/supabase/errors';
+import { normalizarListaTags } from '@/lib/search-helpers';
 import { capitalizarNombre } from '@/types/database';
 
 const positiveIdSchema = z.coerce.number().int().positive('Identificador de fórmula inválido.');
+
+const notasFormulaSchema = z
+  .string()
+  .trim()
+  .max(1500, 'Las notas no pueden superar los 1500 caracteres.')
+  .optional()
+  .nullable()
+  .transform((val) => (val && val.length > 0 ? val : null));
+
+const tagsFormulaSchema = z
+  .array(z.string().trim().max(40))
+  .max(15, 'Podés agregar hasta 15 palabras clave.')
+  .optional()
+  .default([])
+  .transform((arr) => normalizarListaTags(arr, 15));
+
+const contextoCorreccionSchema = z
+  .object({
+    codigoLote: z.string().trim().max(60).optional(),
+    motivoDescarte: z.string().trim().max(300).optional().nullable(),
+  })
+  .optional();
 
 const ingredienteSchema = z.object({
   id_materia_prima: z.coerce.number().int().positive(),
@@ -26,6 +49,8 @@ const formulaSchema = z.object({
   pct_notas_corazon: z.coerce.number().finite().min(0).max(100),
   pct_notas_fondo: z.coerce.number().finite().min(0).max(100),
   concentracion_final: z.coerce.number().finite().gt(0).max(100),
+  notas: notasFormulaSchema,
+  tags: tagsFormulaSchema,
   ingredientes: z
     .array(ingredienteSchema)
     .min(1, 'Agregá al menos un ingrediente')
@@ -156,6 +181,8 @@ export async function crearFormula(input: FormulaInput): Promise<FormulaActionRe
       pct_notas_corazon: parsed.data.pct_notas_corazon,
       pct_notas_fondo: parsed.data.pct_notas_fondo,
       concentracion_final: concentracionFinal,
+      notas: parsed.data.notas,
+      tags: parsed.data.tags,
     })
     .select('id')
     .single();
@@ -262,6 +289,8 @@ export async function actualizarFormula(
       pct_notas_corazon: parsed.data.pct_notas_corazon,
       pct_notas_fondo: parsed.data.pct_notas_fondo,
       concentracion_final: concentracionFinal,
+      notas: parsed.data.notas,
+      tags: parsed.data.tags,
     })
     .eq('id', idParsed.data)
     .eq('user_id', user.id)
@@ -387,11 +416,17 @@ function calcularSiguienteNombreVersion(
 }
 
 export async function duplicarFormulaComoVersion(
-  idFormula: number
+  idFormula: number,
+  contextoCorreccion?: { codigoLote?: string; motivoDescarte?: string | null }
 ): Promise<DuplicarFormulaResult> {
   const idParsed = positiveIdSchema.safeParse(idFormula);
   if (!idParsed.success) {
     return { ok: false, error: 'Identificador de fórmula inválido.' };
+  }
+
+  const ctxParsed = contextoCorreccionSchema.safeParse(contextoCorreccion);
+  if (!ctxParsed.success) {
+    return { ok: false, error: 'Contexto de corrección inválido.' };
   }
 
   const supabase = await createClient();
@@ -405,7 +440,7 @@ export async function duplicarFormulaComoVersion(
   const { data: original, error: errOrig } = await supabase
     .from('formulas')
     .select(
-      'id, nombre, tipo, id_familia, pct_notas_salida, pct_notas_corazon, pct_notas_fondo, concentracion_final'
+      'id, nombre, tipo, id_familia, pct_notas_salida, pct_notas_corazon, pct_notas_fondo, concentracion_final, notas, tags'
     )
     .eq('id', idParsed.data)
     .eq('user_id', user.id)
@@ -441,6 +476,26 @@ export async function duplicarFormulaComoVersion(
   const nombresExistentes = (todasFormulas ?? []).map((f) => f.nombre);
   const nuevoNombre = calcularSiguienteNombreVersion(original.nombre, nombresExistentes);
 
+  const motivoLimpio = (ctxParsed.data?.motivoDescarte ?? '').trim();
+  const codigoLoteLimpio = (ctxParsed.data?.codigoLote ?? '').trim();
+  const notasOriginales = (original.notas ?? '').trim();
+
+  let notasFinales: string | null = notasOriginales || null;
+  if (motivoLimpio) {
+    const encabezadoCorreccion = codigoLoteLimpio
+      ? `[Corrección de ${codigoLoteLimpio}]: ${motivoLimpio}`
+      : `[Corrección]: ${motivoLimpio}`;
+    const combinadas = notasOriginales
+      ? `${encabezadoCorreccion}\n\n${notasOriginales}`
+      : encabezadoCorreccion;
+    notasFinales = combinadas.slice(0, 1500);
+  }
+
+  const tagsCopiados = normalizarListaTags(
+    Array.isArray(original.tags) ? original.tags : [],
+    15
+  );
+
   const { data: nuevaFormula, error: errInsert } = await supabase
     .from('formulas')
     .insert({
@@ -452,6 +507,8 @@ export async function duplicarFormulaComoVersion(
       pct_notas_corazon: original.pct_notas_corazon,
       pct_notas_fondo: original.pct_notas_fondo,
       concentracion_final: original.concentracion_final,
+      notas: notasFinales,
+      tags: tagsCopiados,
     })
     .select('id, nombre')
     .single();

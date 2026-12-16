@@ -65,6 +65,10 @@ CREATE TABLE IF NOT EXISTS public.materias_primas (
     familia_olfativa TEXT NOT NULL DEFAULT '',
     estrato_piramide TEXT NOT NULL DEFAULT ''
         CHECK (estrato_piramide IN ('', 'SALIDA', 'CORAZON', 'FONDO')),
+    notas TEXT
+        CHECK (notas IS NULL OR char_length(notas) <= 1500),
+    tags TEXT[] NOT NULL DEFAULT '{}'
+        CHECK (cardinality(tags) <= 15),
     created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -87,6 +91,10 @@ CREATE TABLE IF NOT EXISTS public.formulas (
     pct_notas_fondo NUMERIC(5,2) NOT NULL CHECK (pct_notas_fondo >= 0 AND pct_notas_fondo <= 100),
     concentracion_final NUMERIC(5,2) NOT NULL DEFAULT 20.00
         CHECK (concentracion_final > 0 AND concentracion_final <= 100),
+    notas TEXT
+        CHECK (notas IS NULL OR char_length(notas) <= 1500),
+    tags TEXT[] NOT NULL DEFAULT '{}'
+        CHECK (cardinality(tags) <= 15),
     fecha_creacion TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -125,6 +133,10 @@ CREATE TABLE IF NOT EXISTS public.lotes_produccion (
         CHECK (estado IN ('MACERACION', 'MADURADO', 'EMBOTELLADO', 'DESCARTADO')),
     motivo_descarte TEXT
         CHECK (motivo_descarte IS NULL OR char_length(motivo_descarte) <= 300),
+    notas TEXT
+        CHECK (notas IS NULL OR char_length(notas) <= 2000),
+    tags TEXT[] NOT NULL DEFAULT '{}'
+        CHECK (cardinality(tags) <= 15),
     fecha_elaboracion TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (user_id, codigo_lote)

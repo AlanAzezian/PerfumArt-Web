@@ -29,6 +29,7 @@ import {
   crearFormula,
 } from '@/app/(app)/formulacion/actions';
 import { usePerfumArtData } from '@/components/providers/PerfumArtDataProvider';
+import { TagInput } from '@/components/ui/TagInput';
 
 export interface FormulaConDetalles extends Formula {
   detalles: FormulaDetalle[];
@@ -105,6 +106,8 @@ export function FormulacionClient({
       ? Number(formulaEditarInicial.concentracion_final) || 20
       : 20
   );
+  const [notas, setNotas] = useState<string>(formulaEditarInicial?.notas ?? '');
+  const [tags, setTags] = useState<string[]>(formulaEditarInicial?.tags ?? []);
 
   // Pirámide teórica (%)
   const [pctSalidaStr, setPctSalidaStr] = useState(
@@ -252,6 +255,8 @@ export function FormulacionClient({
     if (f.tipo === 'PERFUME') {
       setConcentracionObjetivo(Number(f.concentracion_final) || 20);
     }
+    setNotas(f.notas ?? '');
+    setTags(Array.isArray(f.tags) ? f.tags : []);
     setIngredientes(
       f.detalles.map((d) => {
         const mp = mapaMP.get(d.id_materia_prima);
@@ -279,6 +284,8 @@ export function FormulacionClient({
     setPctCorazonStr('20');
     setPctFondoStr('65');
     setConcentracionObjetivo(20);
+    setNotas('');
+    setTags([]);
     setIngredientes([]);
     setGramosInput('');
     setError(null);
@@ -375,6 +382,8 @@ export function FormulacionClient({
       pct_notas_corazon: pctCorazon,
       pct_notas_fondo: pctFondo,
       concentracion_final: esAcorde ? 100 : concentracionObjetivo,
+      notas: notas.trim() || null,
+      tags,
       ingredientes: ingredientes.map((it) => ({
         id_materia_prima: it.id_materia_prima,
         estrato: it.estrato,
@@ -985,6 +994,49 @@ export function FormulacionClient({
               })
             )}
           </div>
+        </section>
+
+        {/* Notas y palabras clave de la fórmula */}
+        <section className="pa-card space-y-4 p-5 sm:p-6">
+          <div className="flex items-center justify-between gap-2">
+            <p className="pa-overline">
+              {esAcorde
+                ? 'NOTAS DEL ACORDE Y PALABRAS CLAVE'
+                : 'NOTAS DE LA FÓRMULA Y PALABRAS CLAVE'}
+            </p>
+            <span className="text-[11px] font-medium text-pa-hint">Opcional</span>
+          </div>
+
+          <div>
+            <div className="mb-1.5 flex items-center justify-between gap-2">
+              <label
+                htmlFor="formula-notas"
+                className="text-xs font-semibold uppercase tracking-wider text-pa-text-2"
+              >
+                Concepto, inspiración y evolución en piel
+              </label>
+              <span className="text-[11px] tabular-nums text-pa-hint">
+                {notas.length}/1500
+              </span>
+            </div>
+            <textarea
+              id="formula-notas"
+              rows={3}
+              maxLength={1500}
+              value={notas}
+              onChange={(e) => setNotas(e.target.value)}
+              placeholder="Ej: Inspirado en una costa mediterránea al atardecer; salida chispeante y fondo resinoso seco..."
+              className="pa-input w-full resize-y px-4 py-3 text-sm leading-relaxed"
+            />
+          </div>
+
+          <TagInput
+            id="formula-tags"
+            label="Palabras clave (Tags)"
+            value={tags}
+            onChange={setTags}
+            placeholder="Ej: verano, marino, unisex, noche"
+          />
         </section>
 
         {/* Botón Guardar */}

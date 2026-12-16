@@ -15,9 +15,9 @@ import type { EstadoLote, LoteProduccion } from '@/types/database';
 import {
   calcularDiaMaceracion,
   capitalizarNombre,
-  normalizarTexto,
   obtenerCategoriaConcentracion,
 } from '@/types/database';
+import { coincideBusqueda } from '@/lib/search-helpers';
 import { usePerfumArtData } from '@/components/providers/PerfumArtDataProvider';
 
 interface LotesClientProps {
@@ -60,13 +60,17 @@ export function LotesClient({ lotes: lotesProp }: LotesClientProps = {}) {
   }, [lotes]);
 
   const lotesFiltrados = useMemo(() => {
-    const q = normalizarTexto(busqueda);
     return lotes.filter((lote) => {
       if (filtroEstado !== 'TODOS' && lote.estado !== filtroEstado) return false;
-      if (!q) return true;
-      const cod = normalizarTexto(lote.codigo_lote);
-      const nom = normalizarTexto(lote.formula?.nombre);
-      return cod.includes(q) || nom.includes(q);
+      return coincideBusqueda(busqueda, [
+        lote.codigo_lote,
+        lote.formula?.nombre,
+        lote.notas,
+        lote.motivo_descarte,
+        ...(lote.tags ?? []),
+        lote.formula?.notas,
+        ...(lote.formula?.tags ?? []),
+      ]);
     });
   }, [lotes, busqueda, filtroEstado]);
 
@@ -115,7 +119,7 @@ export function LotesClient({ lotes: lotesProp }: LotesClientProps = {}) {
           type="search"
           value={busqueda}
           onChange={(e) => setBusqueda(e.target.value)}
-          placeholder="Buscar por código de lote o nombre de fórmula..."
+          placeholder="Buscar por código, fórmula, notas de bitácora, motivo o #palabras clave..."
           className="pa-input w-full py-3 pl-11 pr-10 text-sm"
           aria-label="Buscar lotes"
         />
@@ -317,6 +321,25 @@ export function LotesClient({ lotes: lotesProp }: LotesClientProps = {}) {
                     <ChevronRight className="h-3.5 w-3.5" />
                   </span>
                 </div>
+
+                {((lote.tags && lote.tags.length > 0) ||
+                  (lote.notas && lote.notas.trim().length > 0)) && (
+                  <div className="mt-2.5 flex items-center gap-1.5 overflow-hidden border-t border-pa-border/50 pt-2">
+                    {(lote.tags ?? []).slice(0, 2).map((tag) => (
+                      <span
+                        key={tag}
+                        className="shrink-0 rounded-full border border-[#453663] bg-[#2A213D] px-2 py-0.5 text-[10px] font-medium text-[#E5C378]"
+                      >
+                        #{tag}
+                      </span>
+                    ))}
+                    {lote.notas && lote.notas.trim().length > 0 && (
+                      <span className="truncate text-[11px] text-pa-hint">
+                        {lote.notas.trim()}
+                      </span>
+                    )}
+                  </div>
+                )}
               </Link>
             );
           })}
